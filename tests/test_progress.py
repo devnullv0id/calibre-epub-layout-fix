@@ -49,7 +49,7 @@ def main():
         res = jobs.run_single({'path': book, 'title': 'Test Book',
                                'settings': current_settings(),
                                'polish_ops': {'upgrade_book': True},
-                               'target_version': '3'},
+                               'target_version': '3', 'beautify': True},
                               notifications=q)
 
         check('run', not res['error'], 'completed: %s' % (res['error'] or 'ok'))
@@ -60,7 +60,8 @@ def main():
 
         check('progress', len(q.items) >= 4,
               '%d progress updates (not just "Starting")' % len(q.items))
-        for want in ('Polishing', 'Upgrading to EPUB 3', 'Repairing images and cover', 'Done'):
+        for want in ('Polishing', 'Upgrading to EPUB 3', 'Repairing images and cover',
+                     'Beautifying all files', 'Done'):
             check('progress', any(want in m for m in msgs), 'reports %r' % want)
         check('progress', fracs == sorted(fracs), 'fractions increase monotonically: %s' % fracs)
         check('progress', fracs[-1] == 1.0, 'ends at 100%% (got %s)' % fracs[-1])

@@ -303,7 +303,7 @@ def _convert(src_path, dest_path, recs, target_version, log_level):
 def process_book(path, settings, polish_ops=None, target_version='3',
                  convert_from=None, recommendations=None, log=None, progress=None,
                  beautify=False, prefix='', abort=None):
-    """The whole pipeline for one file: convert -> polish -> upgrade -> beautify -> fix.
+    """The whole pipeline for one file: convert -> polish -> upgrade -> fix -> beautify.
 
     ``progress(fraction, message)`` is called as each stage starts, so the job list shows what
     is actually happening rather than a single "Starting ..." for the whole run. That is also
@@ -342,22 +342,23 @@ def process_book(path, settings, polish_ops=None, target_version='3',
             ok, msg, _changed = upgrade_to_epub3(path, log)
             steps.append(('upgrade', ok, msg))
 
-        if beautify:
-            # last before the fix, so the pages the fix generates keep their own tidy formatting
-            # rather than being re-indented by a pass that has already run
-            step(0.8, _('Beautifying all files'))
-            ok, msg, changed = beautify_book(path, log)
-            steps.append(('beautify', ok, msg))
-            if changed:
-                rewritten_by.append('beautify')
-            # a failed beautify is cosmetic; the layout fixes are still worth applying
-
-        step(0.85, _('Repairing images and cover'))
+        step(0.8, _('Repairing images and cover'))
         result = fixer.fix_epub(path, settings)
         error = result.error
         if result.problems:
             error = _('the repaired copy did not pass the check, so nothing was saved')
         steps.append(('fix', not error, result.error or '; '.join(result.problems)))
+
+        if beautify and not error:
+            # last, or the pages the fix has written would be left for the next run to format, which
+            # would save every repaired book once more
+            step(0.9, _('Beautifying all files'))
+            ok, msg, changed = beautify_book(path, log)
+            steps.append(('beautify', ok, msg))
+            if changed:
+                rewritten_by.append('beautify')
+            # a failed beautify is cosmetic; the layout fixes are still worth saving
+
         # polish makes a new book jacket, for example, and beautify formats it like the old one
         if rewritten_by and _content(path) == before:
             rewritten_by = []
@@ -373,8 +374,8 @@ def as_dict(path, steps, result, error, rewritten_by=()):
     """The result shape every caller sees. Public: the command line builds one for a book
     that never reached the pipeline, so a skip and a run report the same way.
 
-    ``changed`` is about the layout fix. ``rewritten_by`` has the stages before it that left the
-    book with another content, but for the upgrade, which :func:`worth_saving` explains."""
+    ``changed`` is about the layout fix. ``rewritten_by`` has the other stages that left the book
+    with another content, but for the upgrade, which :func:`worth_saving` explains."""
     d = {
         'path': path,
         'name': os.path.basename(path),
@@ -406,7 +407,7 @@ def as_dict(path, steps, result, error, rewritten_by=()):
     return d
 
 
-#: What the stages before the layout fix are called where the user reads about them.
+#: What the stages around the layout fix are called where the user reads about them.
 STAGE_NAMES = {'convert': _('the conversion'), 'polish': _('polishing'),
                'upgrade': _('the EPUB 3 upgrade'), 'beautify': _('beautifying')}
 

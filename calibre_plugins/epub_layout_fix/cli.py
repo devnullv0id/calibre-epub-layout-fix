@@ -346,8 +346,8 @@ def _worth_keeping(result, ctx):
 
     The reasons to keep something are the deliberate ones: the layout fix did something, or the book
     did not exist until this run converted it, or the user named a stage whose whole purpose is to
-    rewrite and it did. What a stage changes only because it is switched on in calibre is preparation
-    for the fix, and with nothing to fix it is no reason to replace a book.
+    rewrite and it did. What a stage changes only because it is switched on in calibre goes with the
+    fix, and with nothing to fix it is no reason to replace a book.
     """
     return bool(result.get('changed') or ctx['keep'].intersection(result['rewritten_by']))
 

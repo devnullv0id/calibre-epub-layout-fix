@@ -114,15 +114,15 @@ def test_polish_twice(workdir):
                   '%s, %s: %s' % (name, option, '\n'.join(difflib.unified_diff(
                       after[0].splitlines(True), after[1].splitlines(True), n=0)) or 'same page'))
 
-    # beautify does have something to do then, but the cover is known for a repaired one after it
+    # beautify formats these pages in the same run, and a cover is known for a repaired one after it
     for name in ('cover', 'imgcover'):
         book = os.path.join(workdir, name + '-beautified.epub')
         shutil.copy(os.path.join(HERE, 'fixtures', name + '.epub'), book)
         runs = [jobs.process_book(book, current_settings(), None, '3', beautify=True)
-                for _run in range(3)]
-        check('twice', [r['cover_fixed'] for r in runs] == [True, False, False]
-              and not jobs.worth_saving(runs[2]),
-              '%s, beautify: repaired once, and the third run changes nothing: %s'
+                for _run in range(2)]
+        check('twice', [r['cover_fixed'] for r in runs] == [True, False]
+              and not jobs.worth_saving(runs[1]),
+              '%s, beautify: repaired once, and the second run changes nothing: %s'
               % (name, [(r['cover_fixed'], r['rewritten_by']) for r in runs]))
     shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
 

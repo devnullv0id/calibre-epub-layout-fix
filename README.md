@@ -124,8 +124,8 @@ expands to one row per page examined: what was done or skipped, the category, th
 the reason. **Export CSV** writes the lot to a file. Useful for answering "which of these 900 books
 actually need work?" before letting the plugin near them.
 
-**Dry run** goes further: it does the entire job — convert, polish, upgrade, beautify, repair,
-verify — on a temporary copy and then discards it, so it answers "what would a real run *produce*?"
+**Dry run** goes further: it does the entire job — convert, polish, upgrade, repair, verify,
+beautify — on a temporary copy and then discards it, so it answers "what would a real run *produce*?"
 rather than "what does this EPUB look like now?". It says so everywhere it could be mistaken for a
 real run: the job name, each stage in the Status column, the finished state (*Dry run - discarded*)
 and the summary. It is a stored setting, so it stays on until you turn it off; **Fix layout (dry
@@ -166,7 +166,7 @@ book, the second fetches remote URLs. Neither belongs in something that fires un
 | Letterbox colour | `#000000` | Any hex colour |
 | Target EPUB version | EPUB 3 | EPUB 3 upgrades book internals first; EPUB 2 leaves the version alone |
 | Polish | calibre's own settings | calibre's polish operations, run before the layout fixes |
-| Beautify all files | off | Pretty-print the book's source, cosmetic only |
+| Beautify all files | off | Pretty-print the book's source after the layout fixes, cosmetic only |
 | Dry run | off | Do all the work, then discard the result instead of saving it |
 | Fix books automatically | off | Repair books as they are added to the library |
 | Convert other formats | on | Automatic runs convert non-EPUB books, keeping the original format |
