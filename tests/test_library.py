@@ -1375,8 +1375,11 @@ def check_closing_calibre(legacy_db, tmp):
         f.write('Just one of many paragraphs.\n\n' * 40000)
     book_id = legacy_db.new_api.add_books([(Metadata('Long', ['X']), {'TXT': text})],
                                           add_duplicates=True)[0][0]
+    shown, real = [], ui.info_dialog
+    ui.info_dialog = lambda *a, **k: shown.append(a[2])
     try:
-        act._start(act._convert_jobs([book_id]), 'A long conversion')
+        specs = act._convert_jobs([book_id])
+        act._start(specs, 'A long conversion')
         wait_for(lambda: manager.jobs and 'TXT Input' in manager.jobs[0].log.plain_text, 30)
         job = manager.jobs[0]
         check('closing', job.duration is None, 'the conversion is running')
@@ -1385,7 +1388,13 @@ def check_closing_calibre(legacy_db, tmp):
         wait_for(lambda: job.duration is not None, 30)
         check('closing', job.result and job.result['error'] == 'cancelled'
               and time.time() - began < 5, 'and stops at once: %.1fs' % (time.time() - began))
+        # calibre lets waiting events through once more if it has a content server to stop
+        left = lambda: [f for f in specs[0]['temp_files'] if os.path.exists(f)]
+        wait_for(lambda: not left(), 10)
+        check('closing', not shown and not left(),
+              'without a window in the way or files left behind: %s' % (shown + left()))
     finally:
+        ui.info_dialog = real
         manager.timer.stop()
         manager.threaded_server.close()
         manager.server.close()

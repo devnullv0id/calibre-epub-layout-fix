@@ -158,7 +158,9 @@ class _BaseGui(InterfaceAction):
 
     def _one_finished(self, batch, spec, job):
         """Called per book. Commits that book, and reports once the batch is complete."""
-        if job.killed:                                         # _one_cancelled has counted it
+        # _one_cancelled has counted a job that the user cancelled. Any other is called off because
+        # calibre is closing: the library is closed by now, and no window may hold calibre up.
+        if job.killed or job.abort.is_set():
             self._discard(spec)
             return
         if job.failed:

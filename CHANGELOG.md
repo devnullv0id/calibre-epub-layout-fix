@@ -152,6 +152,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   left as it is now and reported as failed.
 - With automatic fixing on, calibre could hang when it was closed or switched to another library just
   after a book had been added.
+- With calibre's content server on, closing calibre while a report was being made opened that report in
+  the middle of it, and calibre waited until you had closed the window.
 - With automatic fixing on, *Restore original* did not last: the plugin took the restored EPUB for a
   new one and repaired it again a few seconds later, unless it had seen the book since calibre was
   started. It leaves such a book alone now.
