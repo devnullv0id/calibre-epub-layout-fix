@@ -141,7 +141,8 @@ library to the flagged books; it defaults to no and carries calibre's *Ask this 
 **Preferences → Plugins → Customize → Automatic** repairs books as they are added. Off by default.
 It hooks calibre's database event stream rather than the *Add books* action, so every route in
 counts: Add books, drag and drop, the content server, a connected device, a watched folder. Books
-arriving in another format are converted to EPUB and repaired, and the original format is kept.
+arriving in another format are converted to EPUB with the settings from *Preferences → Conversion*
+and repaired, and the original format is kept.
 Events are debounced, so adding fifty books produces one run and one summary rather than fifty
 dialogs. A book is never processed twice: an existing `ORIGINAL_EPUB` means it has been done. And
 *Restore original* takes a repair back for good; it is not a new book that would be repaired again.

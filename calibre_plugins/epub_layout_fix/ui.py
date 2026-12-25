@@ -8,6 +8,7 @@ Preferences -> Toolbars & menus. The main one also carries a drop-down with all 
 from __future__ import annotations
 
 import os
+from functools import partial
 
 try:
     from qt.core import QMenu
@@ -77,6 +78,29 @@ def bulk_recommendations(db, dialog):
     return recommendations_for
 
 
+def saved_recommendations(db, book_id, src_fmt):
+    """-> the recommendations for a conversion that nobody sees a window for.
+
+    calibre's content server is in the same position, so this follows its
+    ``get_conversion_options``: Preferences > Conversion, and on top of that what an earlier
+    conversion saved for the book.
+    """
+    from calibre.customize.conversion import OptionRecommendation
+    from calibre.ebooks.conversion.config import (OPTIONS, load_defaults, load_specifics,
+                                                  options_for_input_fmt, options_for_output_fmt)
+
+    groups = [g for g in OPTIONS['pipe'].items() if g[0] not in ('debug', 'metadata')]
+    groups += [options_for_input_fmt(src_fmt), options_for_output_fmt('EPUB')]
+    specifics = load_specifics(db, book_id)
+    recs = []
+    for name, options in groups:
+        if name:                                               # an archive has no plugin
+            recs += load_defaults(name).to_recommendations()
+            recs += [(o, specifics[o], OptionRecommendation.HIGH)
+                     for o in options if o in specifics]
+    return recs
+
+
 class _BaseGui(InterfaceAction):
     """Shared selection handling, job dispatch and result reporting."""
 
@@ -122,8 +146,6 @@ class _BaseGui(InterfaceAction):
         """
         if not jobs:
             return
-        from functools import partial
-
         from calibre_plugins.epub_layout_fix.jobs import run_single
 
         worker = worker or run_single
@@ -643,7 +665,9 @@ class FixLayoutGui(_BaseGui):
 
         jobs = self._epub_jobs(to_fix, automatic=True)[0] if to_fix else []
         if to_convert and auto_settings()['convert_formats']:
-            jobs += self._convert_jobs(to_convert, automatic=True)
+            jobs += self._convert_jobs(
+                to_convert, automatic=True,
+                recs_for=partial(saved_recommendations, self.gui.current_db))
         if not jobs:
             return
         self._start(jobs, _('Fixing %d newly added book(s)') % len(jobs), silent=True)

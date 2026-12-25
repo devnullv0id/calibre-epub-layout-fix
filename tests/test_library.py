@@ -666,6 +666,54 @@ def check_conversion_options(legacy_db, tmp):
           and 'xMidYMid meet' in cover, 'and calibre does not stretch the cover')
 
 
+def check_automatic_conversion(legacy_db, tmp):
+    """Nobody sees a window for these, so they go by Preferences > Conversion, and by what was set
+    for the book before."""
+    print('\n=== options of an automatic conversion ===')
+    from calibre.ebooks.conversion.config import (GuiRecommendations, load_defaults,
+                                                  save_defaults, save_specifics)
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import jobs, ui
+    from calibre_plugins.epub_layout_fix.config import prefs
+
+    act = ui.FixLayoutGui(FakeGui(legacy_db), None)
+    act.gui, specs = act.parent(), []
+    act._start = lambda jobs, *a, **k: specs.extend(jobs)
+    src = os.path.join(tmp, 'automatic.txt')
+    with open(src, 'w', encoding='utf-8') as f:
+        f.write('Just **enough** text to convert.\n')
+    ids = [legacy_db.new_api.add_books([(Metadata('Automatic', ['X']), {'TXT': src})],
+                                       add_duplicates=True)[0][0] for _i in range(2)]
+    save_specifics(legacy_db, ids[1], GuiRecommendations({'margin_top': 17.0}))
+
+    preferences = {'page_setup': {'margin_top': 42.0},
+                   'look_and_feel': {'extra_css': 'p { top: 3px }'},
+                   'txt_input': {'formatting_type': 'markdown'}}
+    before = {group: load_defaults(group) for group in preferences}
+    converting = prefs.get('auto_convert_formats')
+    try:
+        prefs['auto_convert_formats'] = True
+        for group, values in preferences.items():
+            save_defaults(group, GuiRecommendations(values))
+        act.run_automatic(ids)
+        check('automatic', len(specs) == 2, 'both books are converted')
+        for spec, margin, what in zip(specs, ('42pt', '17pt'),
+                                      ('the preferences', 'the settings saved for the book')):
+            result = jobs.run_single(spec)
+            with zipfile.ZipFile(spec['path']) as z:
+                made = '\n'.join(z.read(n).decode('utf-8') for n in z.namelist()
+                                 if n.endswith(('.css', '.html')))
+            check('automatic', 'margin-top: %s' % margin in made,
+                  'the margin comes from %s (%s)' % (what, result['error'] or margin))
+            check('automatic', 'top: 3px' in made, 'and the extra CSS from the preferences')
+            check('automatic', '<strong' in made, 'as does how to read a text file')
+            act._discard(spec)
+    finally:
+        prefs['auto_convert_formats'] = converting
+        for group, values in before.items():
+            save_defaults(group, values)
+
+
 def check_dry_run(legacy_db, tmp):
     """A dry run runs the whole pipeline and leaves the library untouched.
 
@@ -1439,6 +1487,7 @@ def main():
         check_unreadable_formats(ldb, tmp)
         check_conversion_metadata(ldb, tmp)
         check_conversion_options(ldb, tmp)
+        check_automatic_conversion(ldb, tmp)
 
         # --- a dry run must do the work and keep none of it -----------------------------
         check_dry_run(ldb, tmp)
