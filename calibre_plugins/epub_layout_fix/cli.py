@@ -218,8 +218,8 @@ def resolve_pipeline(opts, warnings):
 
     if opts.polish is not None:
         polish_on = opts.polish
-        if polish_on and not polish_ops:
-            polish_ops = {'upgrade_book': True}
+        if polish_on and not any(polish_ops.values()):
+            warnings.append('--polish does nothing: no polish operation is switched on')
     if opts.beautify is not None:
         beautify = opts.beautify
     if opts.epub_version:

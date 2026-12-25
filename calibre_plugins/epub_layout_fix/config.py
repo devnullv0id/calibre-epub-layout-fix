@@ -61,7 +61,9 @@ def polish_settings(automatic=False):
     ops = dict(prefs.get('polish_ops') or {})
     if not ops:
         ops = calibre_polish_defaults()
-        ops.setdefault('upgrade_book', True)
+    # calibre's settings have the upgrade among them, and so have those of 0.2.0 and before. Here
+    # the target version decides about it.
+    ops.pop('upgrade_book', None)
     if automatic:
         for key in AUTO_POLISH_EXCLUDED:
             ops[key] = False

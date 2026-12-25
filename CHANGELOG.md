@@ -122,6 +122,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cover as unchanged. The summary counts repaired covers now instead of those with dark bands.
 - With *Repair stretched covers* off, the cover was treated like any other image page, and so it was
   repaired or rebuilt all the same. It is left alone now.
+- **With *EPUB 2 (leave as-is)* a book was upgraded to EPUB 3 all the same**, because polish did it:
+  *Upgrade book internals* was one of its operations, and on unless switched off there. The target
+  version alone decides now, and the operation is gone from the Polish panel. On the command line,
+  `--polish` without any operation switched on upgraded the book as well; it says now that there is
+  nothing to polish.
 
 ### Added
 

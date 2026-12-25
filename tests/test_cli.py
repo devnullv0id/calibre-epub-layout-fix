@@ -136,7 +136,8 @@ def check_settings():
     opts = parser.parse_args(['--defaults', '--polish', '--epub-version', '2',
                               '--beautify', 'x.epub'])
     ops, version, beautify = cli.resolve_pipeline(opts, warnings)
-    check('settings', ops, '--polish gives it something to do: %r' % (ops,))
+    check('settings', not ops and any('--polish' in w for w in warnings),
+          '--polish says so if no operation is switched on: %r, %r' % (ops, warnings))
     check('settings', version == '2', '--epub-version reaches the pipeline')
     check('settings', beautify is True, '--beautify reaches the pipeline')
 
@@ -435,6 +436,7 @@ def check_refused(tmp):
 def check_failed_stage(tmp):
     """A stage that does not work costs the book that stage, and it has to be said which one."""
     print('\n=== a stage that fails ===')
+    from calibre_plugins.epub_layout_fix.config import prefs
     book = os.path.join(tmp, 'books', 'nocontainer.epub')
 
     def build():
@@ -447,7 +449,12 @@ def check_failed_stage(tmp):
 
     build()
     before = digest(book)
-    code, out = run(['--defaults', '--polish', '--beautify', book])
+    saved = dict(prefs.get('polish_ops') or {})
+    prefs['polish_ops'] = {'smarten_punctuation': True}
+    try:
+        code, out = run(['--polish', '--beautify', book])
+    finally:
+        prefs['polish_ops'] = saved
     check('stage', digest(book) != before and 'fixed - 1 image page(s)' in out,
           'the layout is repaired all the same:\n%s' % out)
     check('stage', code == 0, 'so the book has not failed (exit %s)' % code)

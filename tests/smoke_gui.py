@@ -101,7 +101,7 @@ def main():
         ops = panel.polish_operations()
         assert ops, 'no polish operations discovered'
         keys = {k for k, _l, _h in ops}
-        assert 'upgrade_book' in keys, 'upgrade_book missing'
+        assert 'upgrade_book' not in keys, 'the target version decides about the upgrade'
         assert 'cover' not in keys and 'opf' not in keys, 'file-argument options should be hidden'
         print('        %d operations: %s' % (len(ops), ', '.join(sorted(keys))))
     check('polish operations come from calibre', polish_ops)

@@ -250,14 +250,14 @@ POLISH_LABELS = {
     'compress_images': _('Losslessly compress images'),
     'add_soft_hyphens': _('Add soft hyphens'),
     'remove_soft_hyphens': _('Remove soft hyphens'),
-    'upgrade_book': _('Upgrade book internals (EPUB 2 to EPUB 3)'),
     'download_external_resources': _('Download external resources referenced by URL'),
     'remove_unused_images': _('Remove unused images'),
 }
 
-#: Not offered: these need a file argument rather than a checkbox, and the plugin supplies the
-#: library's own cover/OPF automatically when the corresponding option is enabled elsewhere.
-POLISH_SKIP = frozenset({'cover', 'opf'})
+#: Not offered: the first two need a file argument rather than a checkbox, and the plugin supplies
+#: the library's own cover/OPF automatically when the corresponding option is enabled elsewhere.
+#: The target EPUB version decides about the third.
+POLISH_SKIP = frozenset({'cover', 'opf', 'upgrade_book'})
 
 
 def polish_operations():
@@ -355,7 +355,6 @@ class PolishWidget(_PluginWidget):
         stored = prefs.get('polish_ops', None)
         if not stored:
             stored = calibre_polish_defaults()
-            stored.setdefault('upgrade_book', True)     # EPUB 3 by default
         for key, cb in self.boxes.items():
             cb.setChecked(bool(stored.get(key, False)))
         self.ops_box.setEnabled(self.enabled.isChecked())

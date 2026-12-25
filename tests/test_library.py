@@ -442,6 +442,44 @@ def check_action_end_to_end(legacy_db, book_id, tmp):
                 prefs[k] = v
 
 
+def check_target_version(legacy_db, tmp):
+    """With EPUB 2 as the target a book keeps its version, whatever else is done to it."""
+    print('\n=== target version ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.gui2 import gprefs
+    from calibre_plugins.epub_layout_fix import fixer, jobs, ui
+    from calibre_plugins.epub_layout_fix.config import prefs
+
+    act = ui.FixLayoutQuickGui(FakeGui(legacy_db), None)
+    act.gui = act.parent()
+    book_id = legacy_db.new_api.add_books(
+        [(Metadata('Stays EPUB 2', ['X']),
+          {'EPUB': make_broken_epub(os.path.join(tmp, 'two.epub'), 'epub2')})],
+        add_duplicates=True)[0][0]
+
+    saved = {k: prefs.get(k) for k in ('target_epub_version', 'polish_enabled', 'polish_ops')}
+    calibres = gprefs.get('polishing_settings')
+    try:
+        prefs['polish_enabled'] = True
+        for target, ops, polishing, what in (
+                ('2', {}, {}, 'as the plugin comes'),
+                ('2', {}, {'upgrade_book': True}, "with calibre's own polish settings"),
+                ('2', {'upgrade_book': True}, {}, 'with settings saved by an earlier version'),
+                ('3', {'upgrade_book': False}, {}, 'and with EPUB 3 it is upgraded')):
+            prefs['target_epub_version'], prefs['polish_ops'] = target, ops
+            gprefs['polishing_settings'] = polishing
+            spec = act._epub_jobs([book_id])[0][0]
+            result = jobs.run_single(spec)
+            version = fixer.epub_version(spec['path'])
+            check('version', result['changed'] and version[0] == target,
+                  '%s: EPUB %s' % (what, version))
+            act._discard(spec)
+    finally:
+        gprefs['polishing_settings'] = calibres or {}
+        for k, v in saved.items():
+            prefs[k] = v
+
+
 def check_dry_run(legacy_db, tmp):
     """A dry run runs the whole pipeline and leaves the library untouched.
 
@@ -1146,6 +1184,9 @@ def main():
               {'EPUB': make_broken_epub(os.path.join(tmp, 'broken3.epub'))})],
             add_duplicates=True)[0][0]
         check_action_end_to_end(ldb, third, tmp)
+
+        # --- what decides about the version of the book ---------------------------------
+        check_target_version(ldb, tmp)
 
         # --- a dry run must do the work and keep none of it -----------------------------
         check_dry_run(ldb, tmp)
