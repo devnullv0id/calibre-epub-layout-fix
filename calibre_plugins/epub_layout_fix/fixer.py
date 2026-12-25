@@ -156,18 +156,61 @@ def image_size(data):
 # A small CSS cascade - just enough to answer "how wide is this image displayed?"
 # --------------------------------------------------------------------------------------
 
+#: The page everything is worked out for, in CSS pixels. Its shape is that of most readers.
+PAGE_WIDTH, PAGE_HEIGHT = 1000, 1333
+
+#: Pixels per unit, for the units that do not depend on the page. Text is 16 pixels high.
+UNITS = {'px': 1, 'pt': 96 / 72, 'pc': 16, 'in': 96, 'cm': 96 / 2.54, 'mm': 9.6 / 2.54,
+         'em': 16, 'rem': 16, 'ex': 8, 'ch': 8}
+
+_LENGTH_RE = re.compile(r'([+-]?(?:\d+(?:\.\d+)?|\.\d+))([a-z]*)$')
 _RULE_RE = re.compile(r'([^{}]+)\{([^{}]*)\}')
 _COMMENT_RE = re.compile(r'/\*.*?\*/', re.S)
 #: @charset, @import and @namespace: they end with a semicolon, not with a block
 _STATEMENT_RE = re.compile(r'@[\w-]+[^;{}]*;')
-_ATRULE_RE = re.compile(r'@(?:media|supports)[^{]*\{', re.I)
+_ATRULE_RE = re.compile(r'@(media|supports)\b([^{]*)\{', re.I)
 _COMPOUND_RE = re.compile(r'^([a-zA-Z][\w-]*|\*)?((?:[.#][\w-]+)*)$')
 _ZERO_RE = re.compile(r'^0(\.0+)?[a-z%]*$')
 
 
+def _pixels(value):
+    """A length in pixels, or ``None`` if it is not one or depends on the page."""
+    m = _LENGTH_RE.match(value)
+    if not m:
+        return None
+    number, unit = float(m.group(1)), m.group(2)
+    if not number and not unit:                                # only a zero can do without a unit
+        return 0.0
+    return number * UNITS[unit] if unit in UNITS else None
+
+
+def _media_applies(queries):
+    """Whether an @media block counts on the screen of a reader with our page.
+
+    What is meant for print, for phones or for Kindle does not. Neither does a block asking for
+    something not known here: the rules for the usual case are outside of such blocks.
+    """
+    def met(feature):
+        name, _colon, value = [part.strip() for part in feature.partition(':')]
+        if name == 'orientation':
+            return value == 'portrait'
+        limit, length = re.match(r'(min|max)-(?:device-)?(width|height)$', name), _pixels(value)
+        if not limit or length is None:
+            return False
+        size = PAGE_WIDTH if limit.group(2) == 'width' else PAGE_HEIGHT
+        return size >= length if limit.group(1) == 'min' else size <= length
+
+    def applies(query):
+        negated, medium = re.match(r'(?:(not)\s+|only\s+)?([\w-]*)', query).groups()
+        return bool(negated) != (medium in ('', 'all', 'screen')
+                                 and all(met(f) for f in re.findall(r'\(([^()]*)\)', query)))
+
+    return any(applies(query.strip()) for query in queries.lower().split(','))
+
+
 def _flatten_at_rules(css):
-    """Unwrap @media/@supports blocks so the rules inside are still seen, and drop the statements
-    that would otherwise be taken for a part of the next rule."""
+    """Unwrap the @media/@supports blocks that count, so the rules inside are still seen, and drop
+    the other ones along with the statements that would be taken for a part of the next rule."""
     css = _STATEMENT_RE.sub('', _COMMENT_RE.sub('', css))
     out = []
     i = 0
@@ -184,7 +227,10 @@ def _flatten_at_rules(css):
             elif css[j] == '}':
                 depth -= 1
             j += 1
-        out.append(css[m.end():j - 1])
+        kind, condition = m.group(1).lower(), m.group(2).strip()
+        if (_media_applies(condition) if kind == 'media'
+                else not re.match(r'not\b', condition, re.I)):
+            out.append(_flatten_at_rules(css[m.end():j - 1]))
         i = j
     return ''.join(out)
 

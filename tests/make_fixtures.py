@@ -661,9 +661,26 @@ sheets = {
     "statements.css": '@charset "utf-8";\n@namespace epub "http://www.idpf.org/2007/ops";\n'
                       'img { width: 30%; }',
 }
+# every box is narrow until a block that counts on the screen of a reader makes it wide
+for_screens = 'img { width: 100%; }\n' + ''.join(
+    '.b%d { width: 10%%; } %s { .b%d { width: 100%%; } }\n' % (i, block, i)
+    for i, block in enumerate(('@media all', '@media print, screen',
+                               '@media only screen and (min-width: 421px)', '@media not print',
+                               '@media (orientation: portrait)', '@supports (display: block)',
+                               '@media (min-width: 0)')))
 sizes = {
     "full-width.xhtml": sized('img { width: 90%; }'),
     "small-statements.xhtml": linked('statements.css'),
+    "small-for-others.xhtml": sized(
+        'img { width: 30%; } @media print { img { width: 91%; } }\n'
+        '@media amzn-kf8, amzn-mobi { img { width: 92%; } }\n'
+        '@media screen and (max-width: 420px) { img { width: 93%; } }\n'
+        '@media screen and (min-width: 90em) { img { width: 94%; } }\n'
+        '@media (orientation: landscape) { img { width: 95%; } }\n'
+        '@supports not (display: block) { img { width: 96%; } }\n'
+        '@supports (display: block) { @media not screen { img { width: 97%; } } }'),
+    "full-for-screens.xhtml": sized(for_screens, '%s%s%s' % (
+        ''.join('<div class="b%d">' % i for i in range(7)), IMAGE, '</div>' * 7)),
 }
 build("sizes.epub", dict(sheets, **sizes, **{
     "map.png": png(1200, 1800),

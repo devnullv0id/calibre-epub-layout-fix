@@ -88,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stage removes its copy now.
 - The first rule of a stylesheet was ignored if an `@charset`, `@import` or `@namespace` line came
   before it. If that was the rule that makes an image small, the image was blown up to a full page.
+- Rules in an `@media` block were applied even if the block was not meant for a reader, but for print,
+  Kindle or the small screen of a phone. Some books show a small image as wide as the page on phones
+  that way, and it was taken for a full-page image everywhere.
 
 ### Added
 

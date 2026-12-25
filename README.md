@@ -194,9 +194,10 @@ already have that defect get those links repaired on the next run, along with an
 Detection is structural and never looks at class names, which is what makes it work on books from
 any producer. For each candidate page the plugin resolves the real CSS cascade (linked stylesheets,
 `<style>` blocks and inline attributes, with specificity) to work out how wide the image actually
-displays. Percentage widths compound down the ancestor chain: a `body` at `39.961%` holding an
-`img` at `100%` displays that image at about 40% of the column, so testing the image's own width
-alone would mistake ornaments for full-page art.
+displays. `@media` blocks count if they would on the screen of a reader, so what is meant for print,
+phones or Kindle does not. Percentage widths compound down the ancestor chain: a `body` at `39.961%`
+holding an `img` at `100%` displays that image at about 40% of the column, so testing the image's
+own width alone would mistake ornaments for full-page art.
 
 A page qualifies when its `<body>` contains no text and exactly one `<img>`, it is not already
 SVG-wrapped, and the effective width is at least the configured threshold. It is still left alone if
