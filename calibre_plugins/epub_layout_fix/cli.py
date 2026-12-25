@@ -9,8 +9,8 @@ Everything here runs headless: no QApplication, no toolbar, no job queue. The wo
 :func:`jobs.process_book`, the very function the toolbar buttons run, so a book repaired from a
 script and a book repaired from the button come out identical.
 
-Books are always processed on a copy and only moved over the original once every stage has
-succeeded, so an interrupted run cannot leave a half-polished file behind.
+Books are always processed on a copy, which takes the place of the original in one step once every
+stage has succeeded, so an interrupted run cannot leave a half-polished or half-written file behind.
 
 A result is kept when the layout fix changed something, when a conversion produced a book that did
 not exist before, or when a rewriting stage was asked for by name (``--polish``, ``--beautify``).
@@ -310,6 +310,25 @@ def resolve_ids(db, opts):
 
 # -- running ----------------------------------------------------------------------------
 
+def _put(source, target):
+    """Copy a file so that the target is there as a whole or not at all.
+
+    The copy is made beside it and takes its place in one step, so a full disk or an abort costs the
+    copy and not the book. If the target is a link, what it points to is replaced.
+    """
+    from calibre.utils.filenames import atomic_rename
+
+    target = os.path.realpath(target)
+    handle, copy = tempfile.mkstemp(prefix='eplf-', suffix='.tmp', dir=os.path.dirname(target))
+    os.close(handle)
+    try:
+        shutil.copy2(source, copy)
+        atomic_rename(copy, target)
+    finally:
+        if os.path.exists(copy):
+            os.remove(copy)
+
+
 def _digest(path):
     h = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -450,12 +469,12 @@ def _one_file(path, ctx, opts, out, claimed, epubs):
                 if os.path.exists(path + '.bak'):
                     result['backup'] = path + '.bak (kept from an earlier run)'
                 else:
-                    shutil.copy2(path, path + '.bak')
+                    _put(path, path + '.bak')
                     result['backup'] = path + '.bak'
             d = os.path.dirname(final)
             if d and not os.path.isdir(d):
                 os.makedirs(d)
-            shutil.move(work, final)
+            _put(work, final)
             result['written'] = final
         return result
     finally:

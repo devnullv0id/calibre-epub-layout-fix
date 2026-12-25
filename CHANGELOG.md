@@ -169,6 +169,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   install it now.
 - **On the command line, `--convert book.azw3` replaced a `book.epub` beside it** without a word, and
   `--backup` did not save that one. A file is not converted any more if its EPUB is there already.
+- **An abort or a full disk could leave half a book.** The command line wrote the finished book over
+  the old one. It puts the new one beside it now and swaps the two when it is complete. A backup that
+  was not completed is gone as well; the next run took it for a good one.
 - **`--output-dir` replaced the original** if it was the folder the book is in. That is an error now.
 - With `--recursive` and an `--output-dir` inside the searched folder, the second run took the results
   of the first for books and reported each of them as failed.

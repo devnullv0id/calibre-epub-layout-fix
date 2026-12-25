@@ -316,6 +316,58 @@ def check_fix_in_place(tmp):
           % out.strip().splitlines()[0])
 
 
+def check_swap(tmp):
+    """The finished book takes the place of the old one in one step. Nothing is ever written over a
+    book, so a full disk or an abort in the middle cannot leave half of one."""
+    print('\n=== swapping the book ===')
+    folder = os.path.join(tmp, 'swap')
+    os.makedirs(folder)
+    book, bak = [os.path.join(folder, n) for n in ('book.epub', 'book.epub.bak')]
+    anchors = os.path.join(tmp, 'books', 'anchors.epub')
+    before = digest(anchors)
+
+    # a second name for the same file keeps the old content, unless the new one is written into it
+    shutil.copy(anchors, book)
+    other = os.path.join(tmp, 'other-name.epub')
+    os.link(book, other)
+    code, out = run([book])
+    check('swap', code == 0 and digest(book) != before and digest(other) == before,
+          'the old book is replaced, not overwritten: %s' % out.strip().splitlines()[0])
+    check('swap', os.listdir(folder) == ['book.epub'], 'and nothing else is left: %s'
+          % os.listdir(folder))
+
+    # the disk is full before the backup is complete
+    shutil.copy(anchors, book)
+    real = shutil.copy2
+
+    def full(src, dst, **kw):
+        if os.path.dirname(dst) != folder:
+            return real(src, dst, **kw)
+        with open(dst, 'wb') as f:
+            f.write(b'half a book')
+        raise OSError(28, 'No space left on device')
+
+    shutil.copy2 = full
+    try:
+        code, out = run(['--backup', book])
+    finally:
+        shutil.copy2 = real
+    check('swap', code == 1 and 'No space left' in out and digest(book) == before,
+          'a book that cannot be backed up is left alone: %s' % out.strip().splitlines()[0])
+    check('swap', os.listdir(folder) == ['book.epub'],
+          'and half a backup is none, or the next run would trust it: %s' % os.listdir(folder))
+    code, out = run(['--backup', book])
+    check('swap', code == 0 and digest(bak) == before, 'that run makes a proper one')
+
+    # Windows does not let go of a book that another program is reading, Linux does
+    shutil.copy(anchors, book)
+    with open(book, 'rb'):
+        code, out = run([book])
+    check('swap', (digest(book) == before) == bool(code) and len(os.listdir(folder)) == 2,
+          'a book in use is replaced or left alone, but never harmed (exit %s): %s'
+          % (code, os.listdir(folder)))
+
+
 def check_output_dir(tmp):
     print('\n=== --output-dir ===')
     book = os.path.join(tmp, 'books', 'pcthref.epub')
@@ -648,6 +700,7 @@ def main():
         check_report(tmp)
         check_dry_run(tmp)
         check_fix_in_place(tmp)
+        check_swap(tmp)
         check_output_dir(tmp)
         check_convert(tmp)
         check_robustness(tmp)
