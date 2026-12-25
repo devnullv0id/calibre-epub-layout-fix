@@ -83,6 +83,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The files made for a job stayed on the disk until calibre was closed: the copy of the source format
   and the metadata for every conversion, and all files of a job that failed or was cancelled. They
   are removed as soon as the job is over.
+- Every book that was polished, upgraded to EPUB 3 or beautified left a complete unpacked copy in the
+  temporary folder until calibre was closed. With polish on, the default, that was every book. Each
+  stage removes its copy now.
 
 ### Added
 

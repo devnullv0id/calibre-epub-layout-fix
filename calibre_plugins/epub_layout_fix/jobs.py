@@ -55,13 +55,18 @@ def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
 
     ``operations`` is the ``{option: bool}`` map from the Polish panel. Options calibre expects
     as file paths (cover, opf) are supplied separately when the caller has them.
+
+    This goes the same way as calibre's ``polish()``, which unpacks the book into a folder that is
+    only removed when the program ends. For calibre that is a process of its own for every job.
     """
     enabled = {k: v for k, v in (operations or {}).items() if v}
     if not enabled and not cover_path and not opf_path:
         return True, 'nothing to do'
 
     try:
-        from calibre.ebooks.oeb.polish.main import ALL_OPTS, polish
+        from calibre.ebooks.oeb.polish.container import get_container
+        from calibre.ebooks.oeb.polish.main import ALL_OPTS, polish_one
+        from calibre.ptempfile import TemporaryDirectory
         from calibre.utils.logging import Log
     except ImportError as e:
         return False, 'polish unavailable: %s' % e
@@ -83,7 +88,10 @@ def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
         messages.append(str(msg))
 
     try:
-        polish({path: path}, opts, log or Log(), report)
+        with TemporaryDirectory('_epub_container') as unpacked:
+            container = get_container(path, log or Log(), tdir=unpacked)
+            polish_one(container, opts, report)
+            container.commit(path)
     except Exception as e:                                     # noqa: BLE001
         return False, '%s: %s' % (type(e).__name__, e)
     return True, '; '.join(messages[-3:])
@@ -105,14 +113,16 @@ def beautify_book(path, log=None):
     try:
         from calibre.ebooks.oeb.polish.container import get_container
         from calibre.ebooks.oeb.polish.pretty import pretty_all
+        from calibre.ptempfile import TemporaryDirectory
         from calibre.utils.logging import Log
     except ImportError as e:
         return False, 'beautify unavailable: %s' % e
 
     try:
-        container = get_container(path, log or Log(), tweak_mode=True)
-        pretty_all(container)
-        container.commit(outpath=path)
+        with TemporaryDirectory('_epub_container') as unpacked:
+            container = get_container(path, log or Log(), tdir=unpacked, tweak_mode=True)
+            pretty_all(container)
+            container.commit(outpath=path)
     except Exception as e:                                     # noqa: BLE001
         return False, '%s: %s' % (type(e).__name__, e)
     return True, 'pretty-printed'

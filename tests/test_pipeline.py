@@ -91,6 +91,38 @@ def test_upgrade(workdir):
           'properties="svg" correctly NOT written for EPUB 2')
 
 
+def test_unpacked_copies(workdir):
+    """calibre unpacks a book to work on it, and keeps that copy until the program ends. For the
+    plugin that is when calibre is closed, so it has to clear up behind every stage."""
+    print('\n=== nothing stays unpacked ===')
+    from calibre.ptempfile import base_dir
+    from calibre_plugins.epub_layout_fix import jobs
+    from calibre_plugins.epub_layout_fix.config import current_settings
+
+    subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
+                   check=True, capture_output=True, cwd=HERE)
+    fixtures = os.path.join(workdir, 'unpacked')
+    shutil.move(os.path.join(HERE, 'fixtures'), fixtures)
+    broken = os.path.join(workdir, 'not-a-book.epub')
+    with open(broken, 'wb') as f:
+        f.write(b'not an epub at all')
+
+    for what, book, options in (
+            ('polish', 'epub2.epub', dict(polish_ops={'upgrade_book': True}, target_version='2')),
+            ('the upgrade', 'epub2.epub', dict(target_version='3')),
+            ('beautify', 'svgnone.epub', dict(target_version='2', beautify=True)),
+            ('a book calibre cannot open', broken, dict(target_version='3', beautify=True,
+                                                        polish_ops={'upgrade_book': True}))):
+        work = os.path.join(workdir, 'unpacked.epub')
+        shutil.copy(os.path.join(fixtures, book), work)
+        before = set(os.listdir(base_dir()))
+        res = jobs.process_book(work, current_settings(), **options)
+        worked = [ok for stage, ok, _msg in res['steps']]
+        check('unpacked', all(worked) == (book != broken), '%s: %s' % (what, res['steps']))
+        left = sorted(set(os.listdir(base_dir())) - before)
+        check('unpacked', not left, '%s leaves nothing behind: %s' % (what, left))
+
+
 def test_convert(workdir, sources):
     print('\n=== convert -> polish -> fix on real books ===')
     from calibre_plugins.epub_layout_fix import jobs
@@ -276,6 +308,7 @@ def main():
         test_metadata(workdir)
         test_cover_overrides(workdir)
         test_beautify(workdir)
+        test_unpacked_copies(workdir)
         if sources:
             test_convert(workdir, sources)
         else:
