@@ -352,6 +352,18 @@ def check_convert(tmp):
     check('convert', os.path.exists(produced), 'the EPUB is written next to the source')
     check('convert', os.path.exists(src), 'and the source is left in place')
 
+    # an EPUB that is there already may be anything, a better edition or one edited by hand
+    outdir = os.path.join(tmp, 'converted')
+    os.makedirs(outdir)
+    for args, mine in (([], produced), (['--backup'], produced), (['--dry-run'], produced),
+                       (['--output-dir', outdir], os.path.join(outdir, 'plain.epub'))):
+        shutil.copy(os.path.join(tmp, 'books', 'anchors.epub'), mine)
+        before = digest(mine)
+        code, out = run(['--convert'] + args + [src])
+        check('convert', code == 0 and 'SKIP' in out and mine in out and digest(mine) == before,
+              'an EPUB is not replaced by a conversion %s: %s'
+              % (' '.join(args[:1]), out.strip().splitlines()[0]))
+
 
 def check_robustness(tmp):
     """One book's problem must cost that book, not the run."""
@@ -392,6 +404,15 @@ def check_robustness(tmp):
     check('rough', 'would overwrite' in out, 'and says which file claimed it: %s'
           % [l for l in out.splitlines() if 'overwrite' in l])
     check('rough', len(os.listdir(outdir)) == 1, 'exactly one file was written')
+    twins = [os.path.join(work, 'twin' + ext) for ext in ('.txt', '.md')]
+    for path in twins:
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('Just enough text to convert.')
+    for mode in (['--dry-run'], []):
+        code, out = run(['--convert'] + mode + twins)
+        check('rough', code == 1 and 'would overwrite the output of %s' % twins[0] in out,
+              'the same goes for two conversions %s: %s'
+              % (''.join(mode), [l for l in out.splitlines() if 'twin.md' in l]))
 
     # --json has to stay parseable even when there is nothing to do
     empty = os.path.join(tmp, 'empty')

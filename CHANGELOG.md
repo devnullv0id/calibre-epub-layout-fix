@@ -167,6 +167,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - None of the plugin's windows opened with the calibre packages of Linux distributions.
 - The plugin claimed to work with calibre 5.0, but its windows need 6.7. Older versions refuse to
   install it now.
+- **On the command line, `--convert book.azw3` replaced a `book.epub` beside it** without a word, and
+  `--backup` did not save that one. A file is not converted any more if its EPUB is there already.
 
 ### Added
 

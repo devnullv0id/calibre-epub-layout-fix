@@ -355,6 +355,7 @@ def run_one(job, opts, out):
 
 
 NOT_EPUB = 'not an EPUB (use --convert)'
+EPUB_THERE = 'there is an EPUB already: %s'
 NO_REPORT = ('not an EPUB; --report only examines EPUBs. Use --dry-run to see what a real run '
              'would produce - it converts into a temporary copy and keeps nothing.')
 
@@ -395,13 +396,14 @@ def _one_file(path, ctx, opts, out, claimed):
     else:
         final = path
 
-    if not (opts.report or opts.dry_run):
-        # Two inputs can share a basename, and a conversion can land on a book already in the
-        # list. Losing the first result silently is the worst of the available outcomes.
-        key = os.path.normcase(os.path.abspath(final))
-        if key in claimed:
-            return _failed(path, 'would overwrite the output of %s' % claimed[key])
-        claimed[key] = path
+    # Two inputs can share a basename. Losing the first result silently is the worst of the
+    # available outcomes.
+    key = os.path.normcase(os.path.abspath(final))
+    if key in claimed:
+        return _failed(path, 'would overwrite the output of %s' % claimed[key])
+    if converting and os.path.exists(final):
+        return _skipped(path, EPUB_THERE % final)
+    claimed[key] = path
 
     tmpdir = tempfile.mkdtemp(prefix='eplf-cli-')
     work = os.path.join(tmpdir, base)
