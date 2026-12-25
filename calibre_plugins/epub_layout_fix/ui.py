@@ -424,7 +424,7 @@ class _BaseGui(InterfaceAction):
             _('Books changed: %d') % len(changed),
             _('Full-page images rewritten: %d') % images,
             _('Stretched SVG/cover repairs: %d') % svgs,
-            _('Covers given dark letterbox bands: %d') % covers,
+            _('Covers repaired: %d') % covers,
             _('Dead references removed: %d') % dead,
         ]
         if cancelled:

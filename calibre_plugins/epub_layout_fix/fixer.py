@@ -1790,7 +1790,7 @@ def _fix_cover(zf, cover_name, names, settings, result, replacements):
                               settings['preserve_anchors'], lang=info['lang'])
         replacements[cover_name] = set_cover_background(page, colour)[0]
         result.image_pages += 1
-        result.cover_fixed = bool(colour)
+        result.cover_fixed = True
         result.details.append('fix  %s (cover) [%dx%d] rebuilt as a full-page image'
                               % (cover_name.split('/')[-1], w, h))
         result.ledger.append({'page': cover_name, 'action': 'rewrite', 'category': 'cover-image',
@@ -1815,12 +1815,12 @@ def _fix_cover(zf, cover_name, names, settings, result, replacements):
     styled, changed = set_cover_background(cover_text, colour)
     if changed:
         cover_text, dirty = styled, True
-        result.cover_fixed = bool(colour)
         result.details.append('css  %s (cover) full-bleed overrides%s'
                               % (cover_name.split('/')[-1],
                                  ' + letterbox %s' % colour if colour else ''))
     if dirty:
         replacements[cover_name] = cover_text
+        result.cover_fixed = True
     return False
 
 

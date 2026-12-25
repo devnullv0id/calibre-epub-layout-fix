@@ -27,10 +27,10 @@ def check(name, cond, msg):
         FAILURES.append('%s: %s' % (name, msg))
 
 
-def make_broken_epub(dest):
+def make_broken_epub(dest, name='anchors'):
     subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
                    check=True, capture_output=True, cwd=HERE)
-    shutil.copy(os.path.join(HERE, 'fixtures', 'anchors.epub'), dest)
+    shutil.copy(os.path.join(HERE, 'fixtures', name + '.epub'), dest)
     shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
     return dest
 
@@ -424,6 +424,18 @@ def check_action_end_to_end(legacy_db, book_id, tmp):
         act._commit_results([jobs.run_single(b_specs[0])])
         check('twice', sha(twice, 'ORIGINAL_EPUB') == pristine,
               'and a second overlapping run leaves that backup alone')
+
+        # --- a repaired cover is one with or without dark bands -------------------------
+        prefs['dark_cover'] = False
+        cover = db.add_books(
+            [(Metadata('Plain Cover', ['Test Author']),
+              {'EPUB': make_broken_epub(os.path.join(tmp, 'plain.epub'), 'imgcover')})],
+            add_duplicates=True)[0][0]
+        result = jobs.run_single(act._epub_jobs([cover])[0][0])
+        act._commit_results([result])
+        del act._report                                        # the real one again
+        text = summary_of(act, [result])[0]
+        check('action2', 'Covers repaired: 1' in text, 'the summary counts it:\n%s' % text)
     finally:
         for k, v in saved.items():
             if v is not None:

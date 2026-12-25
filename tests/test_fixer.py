@@ -363,6 +363,10 @@ def test_covers(workdir):
     t = page(zipfile.ZipFile(res.path), 'front.xhtml')
     check('imgcover', '#123456' in t and '#000000' not in t,
           'another colour takes the place of the first: %s' % again.details)
+    for name in ('cover', 'imgcover'):
+        res, _z = fixed(workdir, name, dark_cover=False)
+        check(name, res.cover_fixed, 'a repaired cover counts without dark bands too: %s'
+              % res.summary())
 
     res, z = fixed(workdir, 'textcover')
     check('textcover', not res.changed and z.read('front.xhtml')
