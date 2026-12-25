@@ -120,6 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - calibre's *Check book* reported a duplicate selector on a repaired cover page that had rules for
   `html, body` or `svg` before.
 - A book whose cover is a plain image was changed again by the second run, and saved again with it.
+- CSS you had added to a repaired cover page behind the rules of the plugin was deleted by the next run.
 - With *Dark letterbox bands* off, the summary, the report and the command line listed a repaired
   cover as unchanged. The summary counts repaired covers now instead of those with dark bands.
 - With *Repair stretched covers* off, the cover was treated like any other image page, and so it was

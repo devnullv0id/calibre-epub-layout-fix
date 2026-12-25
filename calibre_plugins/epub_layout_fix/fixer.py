@@ -1327,14 +1327,12 @@ def repair_stretched_svg(text):
 #: closes the block opened by COVER_MARKER, so a re-run replaces exactly what it wrote before
 COVER_END_MARKER = '/' + COVER_MARKER
 
-#: The block written by a previous run, up to but not including ``</style>``. The end marker is
-#: optional because books fixed by 0.1.0 carry only the opening one; matching to the end of the
-#: style element covers those, and the whole region is replaced so a re-run cannot leave two
-#: conflicting rule sets behind.
+#: The block written by a previous run. Books fixed by 0.1.0 carry only the opening marker, so there
+#: it is everything up to ``</style>``: a re-run must not leave two conflicting rule sets behind.
 _COVER_BLOCK_RE = re.compile(
     r'\n?[ \t]*/\*\s*' + re.escape(COVER_MARKER) + r'\s*\*/'
-    r'.*?(?:/\*\s*' + re.escape(COVER_END_MARKER) + r'\s*\*/)?'
-    r'[ \t]*\n?[ \t]*(?=</style>)', re.S | re.I)
+    r'.*?(?:/\*\s*' + re.escape(COVER_END_MARKER) + r'\s*\*/|(?=\s*</style>))'
+    r'[ \t]*\n?[ \t]*', re.S | re.I)
 
 
 def cover_rules(color=None):

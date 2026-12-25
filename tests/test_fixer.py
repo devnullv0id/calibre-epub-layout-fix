@@ -370,6 +370,15 @@ def test_covers(workdir):
     t = page(zipfile.ZipFile(res.path), 'front.xhtml')
     check('imgcover', '#123456' in t and '#000000' not in t,
           'another colour takes the place of the first: %s' % again.details)
+
+    # ---- only the block of an earlier run is replaced ----
+    own = 'body { background-color: white !important }'
+    for what, end in (('', '/* %s */' % fixer.COVER_END_MARKER), (' of 0.1.0', '')):
+        old = '<style>p { margin: 0 }\n  /* %s */ svg { width: 0 } %s' % (fixer.COVER_MARKER, end)
+        t, _changed = fixer.set_cover_background(old + (own if end else '') + '</style>', '#123456')
+        check('cover', 'width: 0' not in t and 'p { margin: 0 }' in t and '#123456' in t
+              and (own in t or not end), 'the block%s is replaced, nothing around it: %r' % (what, t))
+        check('cover', not fixer.set_cover_background(t, '#123456')[1], 'and only once')
     for name in ('cover', 'imgcover'):
         res, _z = fixed(workdir, name, dark_cover=False)
         check(name, res.cover_fixed, 'a repaired cover counts without dark bands too: %s'
