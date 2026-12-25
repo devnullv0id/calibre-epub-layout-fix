@@ -677,6 +677,10 @@ def _check_library(lib, books, root):
     code, out = run(['--library', lib, '--search', 'title:Cover', '--report'])
     check('library', out.count('would fix') == 1, '--search narrows it to one: %s'
           % out.strip().splitlines()[0])
+    code, out = run(['--library', lib, '--search', '(title:Cover', '--report'])
+    check('library', code == 2 and 'Traceback' not in out and '--search' in out.splitlines()[-1],
+          'a --search with a mistake in it is a usage error (exit %s): %s'
+          % (code, out.splitlines()[-1]))
     code, out = run(['--library', lib, '--ids', str(ids['Anchors']), '--report'])
     check('library', 'Anchors' in out and 'Cover' not in out, '--ids selects exactly that book')
 

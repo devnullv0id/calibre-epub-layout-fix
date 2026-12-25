@@ -303,7 +303,11 @@ def resolve_ids(db, opts):
                 raise ValueError('not a book id: %r' % chunk)
         return ids
     if opts.search:
-        return sorted(db.search(opts.search))
+        from calibre.utils.search_query_parser import ParseException
+        try:
+            return sorted(db.search(opts.search))
+        except ParseException as e:
+            raise ValueError('calibre cannot read the --search %r: %s' % (opts.search, e))
     return sorted(db.all_book_ids())
 
 
