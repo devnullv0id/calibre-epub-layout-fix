@@ -170,4 +170,9 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    if __debug__:
+        sys.exit(main())
+    # calibre runs Python with -OO, which leaves out every assert, and without them nothing here
+    # can fail but by an exception. So this file is compiled once more, with the asserts.
+    with open(__file__, encoding='utf-8') as f:
+        exec(compile(f.read(), __file__, 'exec', optimize=0))
