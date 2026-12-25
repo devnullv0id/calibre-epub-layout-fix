@@ -301,11 +301,6 @@ anywhere, except where you asked for them with the command line's `--backup`.
   more, and stacked images may not be what the original intended.
 - Going via AZW3 (`kfx → azw3 → epub`) is worse than converting directly. It fragments chapters and
   loses the same metadata. Convert KFX → EPUB directly.
-- The cover overrides are appended to the page's own stylesheet, so on a cover page that already
-  styles `html, body` calibre's *Check book* reports a duplicate selector. It renders
-  correctly — the plugin's rules come last and are `!important` — and it only happens where another
-  tool wrote those selectors first: one book in seventeen, in a library that had been through the
-  PowerShell script this was ported from.
 
 ## Credits
 

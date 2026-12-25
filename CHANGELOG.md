@@ -117,6 +117,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A repaired cover was cut off on phones.** It got the height of the screen and a width to match,
   which is more than a phone has. A square or landscape cover was cut off on e-readers too. It ends
   at the edge of the screen now, with bands above and below.
+- calibre's *Check book* reported a duplicate selector on a repaired cover page that had rules for
+  `html, body` or `svg` before.
 - A book whose cover is a plain image was changed again by the second run, and saved again with it.
 - With *Dark letterbox bands* off, the summary, the report and the command line listed a repaired
   cover as unchanged. The summary counts repaired covers now instead of those with dark bands.

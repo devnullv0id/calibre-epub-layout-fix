@@ -1356,14 +1356,14 @@ def cover_rules(color=None):
     the setting switched off. The declaration is ``!important`` either way, so it also overrides a
     background the publisher chose deliberately.
 
-    It is ``body svg`` because the page usually has a rule for ``svg``, and calibre's *Check book*
-    calls it an error to have a selector twice.
+    It is ``html body`` and ``body svg`` because the page may well have rules for ``html, body`` and
+    ``svg``, and calibre's *Check book* calls it an error to have a selector twice.
     """
     bg = ' background-color: %s !important;' % (color or 'transparent')
     return ('\n            /* %s */\n'
             '            @page { margin: 0; padding: 0; }\n'
-            '            html, body { margin: 0 !important; padding: 0 !important;\n'
-            '                         height: 100%% !important;%s }\n'
+            '            html, html body { margin: 0 !important; padding: 0 !important;\n'
+            '                              height: 100%% !important;%s }\n'
             '            body svg { display: block; margin: 0 auto !important; padding: 0;\n'
             '                       width: auto !important; max-width: 100%% !important;\n'
             '                       height: 100%% !important;%s }\n'

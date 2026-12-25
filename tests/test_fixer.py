@@ -353,10 +353,14 @@ def test_covers(workdir):
     t = page(z, 'front.xhtml')
     check('imgcover', '<svg' in t,
           'a cover is rebuilt however small the page shows it: %s' % res.summary())
-    css = re.sub(r'/\*.*?\*/', '', t.split('<style type="text/css">')[1].split('</style>')[0])
-    selectors = [s.strip() for s in re.findall(r'([^{}]+)\{', css) if '@page' not in s]
-    check('imgcover', len(selectors) == len(set(selectors)),
-          "no selector is there twice, an error to calibre's Check book: %s" % selectors)
+    own = b'<style type="text/css">html, body { margin: 0 } svg { padding: 0 }</style></head>'
+    _res, styled = fixed(workdir, 'cover', [('c0.xhtml', b'</head>', own)])
+    for name, text in (('imgcover', t), ('cover', page(styled, 'c0.xhtml'))):
+        css = text.split('<style type="text/css">')[1].split('</style>')[0]
+        selectors = [s.strip() for s in re.findall(r'([^{}]+)\{', re.sub(r'/\*.*?\*/', '', css))
+                     if '@page' not in s]
+        check(name, len(selectors) == len(set(selectors)),
+              "no selector is there twice, an error to calibre's Check book: %s" % selectors)
     z.close()
     again = fixer.fix_epub(res.path)
     check('imgcover', not again.changed and not again.error and not again.problems,
