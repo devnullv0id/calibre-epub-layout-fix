@@ -1150,7 +1150,8 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
                         src=first['src'], img_entry=first['img_entry'], dims=first['dims'],
                         overflow=[o for m in measured for o in m['overflow']],
                         body_id=body_id, anchor_ids=[a for a in anchor_ids if a not in caption_ids],
-                        alt=first['alt'], title=title, lang=lang)
+                        alt=first['alt'], title=title, lang=lang,
+                        direction=body.get('dir') or root.get('dir'))
 
     body_text = ''.join(body.itertext()).strip()
     if body_text:
@@ -1247,7 +1248,7 @@ SVG_TITLE_ID = 'eplf-img-title'
 
 
 def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=True,
-                   caption=None, lang=None):
+                   caption=None, lang=None, direction=None):
     """A self-contained image document.
 
     ``images`` is a list of ``{src, dims, alt}``. One of them fills the page; several are stacked
@@ -1287,7 +1288,8 @@ def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=
 
     return SVG_PAGE_TEMPLATE % {
         'title': _xml_escape(title), 'body_id': body_attr,
-        'lang': ' xml:lang="%s"' % _xml_escape(lang) if lang else '',
+        'lang': ''.join(' %s="%s"' % (name, _xml_escape(value)) for name, value in
+                        (('xml:lang', lang), ('dir', direction)) if value),
         'blocks': '\n'.join(blocks),
         'caption': ('\n<div class="eplf-caption">%s</div>' % caption) if caption else '',
         'block': block_height, 'caption_css': CAPTION_CSS if caption else '',
@@ -1599,7 +1601,8 @@ def _plan(zf, names, settings, result):
             replacements[entry] = build_svg_page(
                 info['title'], info['images'],
                 info.get('body_id'), info.get('anchor_ids') or (),
-                settings['preserve_anchors'], caption=info.get('caption'), lang=info['lang'])
+                settings['preserve_anchors'], caption=info.get('caption'), lang=info['lang'],
+                direction=info['direction'])
             result.image_pages += 1
             kept = len(info.get('anchor_ids') or ()) + (1 if info.get('body_id') else 0)
             extra = ''

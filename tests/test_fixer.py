@@ -484,6 +484,11 @@ def test_rebuilt_pages(workdir):
     check('hiddencaption', '<p>Plate II</p>' in page(z, 'p3.xhtml') and res.image_pages == 1,
           'p3.xhtml: with a caption one can see it is rebuilt: %s' % res.summary())
 
+    res, z = fixed(workdir, 'righttoleft', fix_captioned=True)
+    root = ET.fromstring(page(z, 'p1.xhtml'))
+    check('righttoleft', res.image_pages == 1 and root.get('dir') == 'rtl',
+          'a caption in Hebrew is still written from right to left: %s' % root.attrib)
+
 
 # ----------------------------------------------------------------------------------
 def test_encodings(workdir):

@@ -829,7 +829,18 @@ build("hiddencaption.epub", {
                                ("img", "map.png", "image/png")], ["p1", "p2", "p3"]),
 })
 
-# ---- 28. a book that only its package file explains ----
+# ---- 28. a caption that is read from right to left ----
+build("righttoleft.epub", {
+    "style.css": CSS,
+    "map.png": png(1200, 1800),
+    "p1.xhtml": page(IMAGE + '\n<p>\u05de\u05e4\u05d4 (1).</p>').replace(
+        'xml:lang="en"', 'xml:lang="he" dir="rtl"'),
+    "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["p1"]),
+})
+
+# ---- 29. a book that only its package file explains ----
 # The package file is in another folder than the pages, one page is not called .xhtml, and the
 # document that names the cover is not called nav.xhtml.
 build("package.epub", {
