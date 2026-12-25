@@ -123,6 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CSS you had added to a repaired cover page behind the rules of the plugin was deleted by the next run.
 - With *Beautify all files* on, every run repaired the cover once more, saved the book again and
   counted it as changed, because calibre writes the rules of the plugin in a format of its own.
+- A polish that removes soft hyphens or unused CSS found something to do in every rebuilt page, so the
+  book was saved once more by the second run.
 - With *Dark letterbox bands* off, the summary, the report and the command line listed a repaired
   cover as unchanged. The summary counts repaired covers now instead of those with dark bands.
 - With *Repair stretched covers* off, the cover was treated like any other image page, and so it was

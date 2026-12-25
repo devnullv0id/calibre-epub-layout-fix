@@ -1217,30 +1217,33 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
 
 def _xml_escape(s):
     return (s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
-             .replace('"', '&quot;').replace("'", '&apos;'))
+             .replace('"', '&quot;'))
 
 
+#: A rebuilt page, written as calibre itself would write it: the ``<meta>`` ends the head, and no line
+#: break ends the file. Or else a polish that writes every page anew would change it in the next run.
 SVG_PAGE_TEMPLATE = """<?xml version='1.0' encoding='utf-8'?>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"%(lang)s>
   <head>
     <title>%(title)s</title>
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
     <style type="text/css">
       @page { margin: 0; padding: 0; }
       html { margin: 0; padding: 0; height: 100%%; }
       body { margin: 0; padding: 0; height: 100%%; text-align: center; }
       div.fullpage { margin: 0; padding: 0; height: %(block)s;
                      text-align: center; page-break-inside: avoid; }
-      svg { display: block; margin: 0 auto; padding: 0; height: 100%%; }
-      div.eplf-caption { margin: 0; padding: 0 5%%; height: %(caption_h)s;
-                         text-align: center; overflow: hidden; }
+      svg { display: block; margin: 0 auto; padding: 0; height: 100%%; }%(caption_css)s
     </style>
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
   </head>
   <body%(body_id)s>
 %(blocks)s%(caption)s
 </body>
-</html>
-"""
+</html>"""
+
+CAPTION_CSS = """
+      div.eplf-caption { margin: 0; padding: 0 5%%; height: %d%%;
+                         text-align: center; overflow: hidden; }""" % CAPTION_SHARE
 
 SVG_BLOCK_TEMPLATE = ('<div class="fullpage">%(anchors)s<svg xmlns="http://www.w3.org/2000/svg" '
                       'xmlns:xlink="http://www.w3.org/1999/xlink" version="1.1" '
@@ -1296,7 +1299,7 @@ def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=
         'lang': ' xml:lang="%s"' % _xml_escape(lang) if lang else '',
         'blocks': '\n'.join(blocks),
         'caption': ('\n<div class="eplf-caption">%s</div>' % caption) if caption else '',
-        'block': block_height, 'caption_h': '%d%%' % CAPTION_SHARE,
+        'block': block_height, 'caption_css': CAPTION_CSS if caption else '',
     }
 
 

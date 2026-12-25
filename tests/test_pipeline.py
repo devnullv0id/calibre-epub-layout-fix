@@ -9,6 +9,7 @@ With no arguments it exercises the EPUB 2 -> EPUB 3 upgrade on a generated fixtu
 the path the synthetic engine tests cannot reach.
 """
 
+import difflib
 import os
 import re
 import shutil
@@ -89,6 +90,30 @@ def test_upgrade(workdir):
     opf2 = z2.read([n for n in z2.namelist() if n.endswith('.opf')][0]).decode('utf-8', 'replace')
     check('epub2 target', 'properties="svg"' not in opf2,
           'properties="svg" correctly NOT written for EPUB 2')
+
+
+def test_polish_twice(workdir):
+    """A page the layout fix has written must not give polish anything to do in the next run, or
+    the book is saved once more for nothing."""
+    print('\n=== polish finds nothing to do in a rebuilt page ===')
+    from calibre_plugins.epub_layout_fix import jobs
+    from calibre_plugins.epub_layout_fix.config import current_settings
+
+    subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
+                   check=True, capture_output=True, cwd=HERE)
+    for name, entry in (('imgcover', 'front.xhtml'), ('imagename', 'p1.xhtml')):
+        for option in ('remove_unused_css', 'remove_soft_hyphens'):
+            book = os.path.join(workdir, '%s-%s.epub' % (name, option))
+            shutil.copy(os.path.join(HERE, 'fixtures', name + '.epub'), book)
+            after = []
+            for _run in range(2):
+                res = jobs.process_book(book, current_settings(), {option: True}, '3')
+                with zipfile.ZipFile(book) as z:
+                    after.append(z.read(entry).decode('utf-8'))
+            check('twice', '<svg' in after[0] and after[1] == after[0] and not res['error'],
+                  '%s, %s: %s' % (name, option, '\n'.join(difflib.unified_diff(
+                      after[0].splitlines(True), after[1].splitlines(True), n=0)) or 'same page'))
+    shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
 
 
 def test_unpacked_copies(workdir):
@@ -308,6 +333,7 @@ def main():
         test_metadata(workdir)
         test_cover_overrides(workdir)
         test_beautify(workdir)
+        test_polish_twice(workdir)
         test_unpacked_copies(workdir)
         if sources:
             test_convert(workdir, sources)
