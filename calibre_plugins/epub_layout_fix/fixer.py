@@ -1245,14 +1245,29 @@ def _landmark_entry(link, working):
     return item
 
 
+#: What a dead link keeps as a ``<span>``: whatever is about its text and not about the link.
+TEXT_ATTRIBUTES = frozenset({'id', 'class', 'style', 'title', 'dir', 'lang', 'xml:lang'})
+
+
+def _unlinked(tag):
+    """The ``<span>`` start tag for the ``<a>`` in ``tag``. A ``name`` is as good a place to link
+    to as an ``id``, so it becomes one."""
+    kept = [(name, value) for name, value in _ATTRIBUTE_RE.findall(tag)
+            if name.lower() in TEXT_ATTRIBUTES]
+    if 'id' not in [name.lower() for name, _value in kept]:
+        kept += [('id', value) for name, value in _ATTRIBUTE_RE.findall(tag)
+                 if name.lower() == 'name']
+    return '<span%s>' % ''.join(' %s=%s' % pair for pair in kept)
+
+
 def repair_nav_links(text, entry, names):
     """Neutralise references whose target is not in the archive.
 
     calibre's conversion replaces the publisher's cover page with a generated title page but
     leaves the navigation document pointing at the file it deleted, so "Cover" is a dead entry in
     the table of contents. A dangling link becomes a ``<span>``, which is what EPUB 3 expects for
-    an unlinked heading; in the landmarks list, where a bare ``<span>`` is not allowed, the whole
-    entry goes.
+    an unlinked heading, and keeps its ``id`` because other links may lead to it; in the landmarks
+    list, where a bare ``<span>`` is not allowed, the whole entry goes.
 
     A ``<link rel="stylesheet">`` pointing at a stylesheet that was trimmed from the book is the
     same defect wearing different clothes - calibre leaves those behind too - and is simply
@@ -1267,7 +1282,7 @@ def repair_nav_links(text, entry, names):
     for el in dead:
         gone = el if el.tag == 'link' else _landmark_entry(el, working)
         if gone is None:
-            edits.append((el.start, el.inner, '<span>'))
+            edits.append((el.start, el.inner, _unlinked(text[el.start:el.inner])))
             edits.append((el.close, el.end, '</span>'))
             continue
         start = gone.start

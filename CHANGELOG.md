@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   taken for a landmark, and everything from the previous `<li` to the next `</li>` went with it,
   whole paragraphs included. Only entries of the landmarks list are removed now, and only if no
   working link is inside them; every other dead link leaves its text behind.
+- A dead link that became plain text lost its `id`, so every working link to that spot broke. It
+  keeps its `id` or `name` now, along with its class, language and style.
 - Working links were removed as dead when the file name contained `&`, which a link has to spell
   `&amp;`, or when link and file name differed only in case or in how an accent is composed. Links
   are now decoded before the file is looked up, and such a difference no longer counts as missing.

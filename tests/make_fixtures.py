@@ -330,7 +330,8 @@ build("linknames.epub", {
 
 # ---- 13. dead links that carry an epub:type without being landmarks ----
 # A note reference between two lists, and the link back from a note. Both have epub:type, as the
-# landmarks of the nav do, but what surrounds them is the book's text.
+# landmarks of the nav do, but what surrounds them is the book's text. The second note links back
+# to the first reference, so that has to stay a place one can link to.
 def epub_page(body):
     return page(body).replace('xml:lang="en"',
                               'xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en"')
@@ -339,12 +340,13 @@ def epub_page(body):
 build("notes.epub", {
     "style.css": CSS,
     "p1.xhtml": epub_page('<ul><li>First list</li></ul>\n'
-                          '<p>Before the note<a epub:type="noteref" href="notes.xhtml#n1">1</a> '
+                          '<p>Before the note<a epub:type="noteref" class="ref" id="r1" '
+                          'href="notes.xhtml#n1">1</a> '
                           'and after it.</p>\n'
                           '<ul><li>Second list</li></ul>'),
     "p2.xhtml": epub_page('<ol>\n<li id="n1"><p>The note itself. '
                           '<a epub:type="backlink" href="gone.xhtml#r1">Back</a></p></li>\n'
-                          '<li id="n2"><p>Another note.</p></li>\n</ol>'),
+                          '<li id="n2"><p>Another note. <a href="p1.xhtml#r1">Back</a></p></li>\n</ol>'),
     "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
                                ("p2", "p2.xhtml", "application/xhtml+xml"),
                                ("css", "style.css", "text/css")], ["p1", "p2"]),

@@ -216,10 +216,19 @@ def test_links(workdir):
     for words in ('First list', 'Before the note', 'and after it.', 'Second list'):
         check('notes', words in t, 'text around a dead note link stays: %r' % words)
     check('notes', 'notes.xhtml' not in t, 'the dead note link is gone')
+    ref = ET.fromstring(t).find('.//{http://www.w3.org/1999/xhtml}p/*')
+    check('notes', ref.tag.endswith('}span') and dict(ref.attrib) == {'id': 'r1', 'class': 'ref'},
+          'its id and class stay, the attributes of a link go: %s' % ref.attrib)
     t = page(z, 'p2.xhtml')
     for words in ('The note itself.', 'Another note.'):
         check('notes', words in t, 'the note survives its dead back link: %r' % words)
     check('notes', 'gone.xhtml' not in t, 'the dead back link is gone')
+
+    t, _dropped = fixer.repair_nav_links(
+        '<p><a name="top" xml:lang="fr" target="_blank" href=\'gone.xhtml\'>Haut</a></p>',
+        'p1.xhtml', ['p1.xhtml'])
+    check('notes', t == '<p><span xml:lang="fr" id="top">Haut</span></p>',
+          'a named link stays a place to link to: %s' % t)
 
     t, dropped = fixer.repair_nav_links(
         '<nav epub:type="landmarks"><ol><li><a epub:type="cover" href="gone.xhtml">Cover</a>'
