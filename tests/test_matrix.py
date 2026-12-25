@@ -137,6 +137,30 @@ def doubled_ids(path):
     return out
 
 
+def text_of(path):
+    """What there is to read on each page, without spaces and whatever the markup around it.
+
+    The description of an image is no text on the page, and a landmark is allowed to go.
+    """
+    out = {}
+    with fixer.open_epub(path) as z:
+        for n in z.namelist():
+            if not n.lower().endswith(('.xhtml', '.html', '.htm')):
+                continue
+            try:
+                body = ET.fromstring(z.read(n)).find('{http://www.w3.org/1999/xhtml}body')
+            except ET.ParseError:
+                continue
+            for el in list(body.iter()) if body is not None else ():
+                if (el.tag.split('}')[-1] in ('title', 'desc')
+                        or el.get('{http://www.idpf.org/2007/ops}type') == 'landmarks'):
+                    tail = el.tail
+                    el.clear()
+                    el.tail = tail
+            out[n] = ''.join(''.join(body.itertext()).split()) if body is not None else ''
+    return out
+
+
 def assert_sound(group, label, original, path, changed_entries, anchors_kept=True):
     """Everything that must be true of a rebuilt book, whatever the settings were."""
     with fixer.open_epub(path) as z:
@@ -174,6 +198,10 @@ def assert_sound(group, label, original, path, changed_entries, anchors_kept=Tru
 
     bad = unresolved_refs(path)
     check(group, not bad, '%s: no dangling references (%s)' % (label, bad[:3]))
+
+    was, now = text_of(original), text_of(path)
+    lost = [n for n in was if n in now and was[n] != now[n]]
+    check(group, not lost, '%s: every page still says the same (%s)' % (label, lost[:3]))
 
     twice = doubled_ids(path) - doubled_ids(original)
     check(group, not twice, '%s: no id appears twice (%s)' % (label, sorted(twice)[:3]))

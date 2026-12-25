@@ -65,8 +65,9 @@ across the same 21-book library.
 `test_matrix.py` is the broad one. It crosses eleven settings combinations with every fixture and any
 books you hand it (or a folder in `EPLF_BOOKS`), then checks what has to hold whatever is switched
 on: the archive is a valid EPUB with every CRC intact, every XHTML and the OPF still parse, no
-entry is gained or lost, anything not meant to be touched is byte-identical, nothing references a
-file that is not in the archive, and a second run changes nothing. Under `calibre-debug` it also
+entry is gained or lost, anything not meant to be touched is byte-identical, every page has the same
+text as before, nothing references a file that is not in the archive, and a second run changes
+nothing. Under `calibre-debug` it also
 crosses the target version, polish, beautify and conversion stages, and checks that each setting
 read back through `config` is the one the engine receives.
 
