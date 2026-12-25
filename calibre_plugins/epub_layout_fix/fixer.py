@@ -235,6 +235,24 @@ def _flatten_at_rules(css):
     return ''.join(out)
 
 
+def _declarations(text):
+    """The inside of a rule or of a ``style`` attribute as ``{prop: (value, important)}``."""
+    decls = {}
+    for part in text.split(';'):
+        c = part.find(':')
+        if c < 1:
+            continue
+        prop = part[:c].strip().lower()
+        val = part[c + 1:].strip()
+        if not prop or not val:
+            continue
+        important = bool(re.search(r'!\s*important', val, re.I))
+        val = re.sub(r'!\s*important', '', val, flags=re.I).strip().lower()
+        if val and (important or not decls.get(prop, ('', False))[1]):
+            decls[prop] = (val, important)
+    return decls
+
+
 def parse_css(css):
     """-> list of ``(selector, {prop: (value, important)})`` in source order."""
     rules = []
@@ -244,19 +262,7 @@ def parse_css(css):
         selector_text, body = m.group(1).strip(), m.group(2)
         if not selector_text or selector_text.startswith('@'):
             continue
-        decls = {}
-        for part in body.split(';'):
-            c = part.find(':')
-            if c < 1:
-                continue
-            prop = part[:c].strip().lower()
-            val = part[c + 1:].strip()
-            if not prop or not val:
-                continue
-            important = bool(re.search(r'!\s*important', val, re.I))
-            val = re.sub(r'!\s*important', '', val, flags=re.I).strip().lower()
-            if val:
-                decls[prop] = (val, important)
+        decls = _declarations(body)
         if not decls:
             continue
         for sel in selector_text.split(','):
@@ -339,17 +345,14 @@ def computed_styles(chain, rules):
                 matching.append((specificity(sel), order, decls))
         matching.sort(key=lambda t: (t[0], t[1]))
 
+        # an inline style attribute comes last, but what a stylesheet calls important stands
         acc = {}
-        for _, _, decls in matching:
+        for decls in [t[2] for t in matching] + [chain[idx]['inline']]:
             for prop, (val, important) in expand_box_shorthand(decls).items():
                 if prop not in TRACKED_PROPS:
                     continue
                 if prop in acc and acc[prop][1] and not important:
                     continue
-                acc[prop] = (val, important)
-        # an inline style attribute beats everything in the stylesheets
-        for prop, (val, important) in expand_box_shorthand(chain[idx]['inline']).items():
-            if prop in TRACKED_PROPS:
                 acc[prop] = (val, important)
         result.append({p: v for p, (v, _imp) in acc.items()})
     return result
@@ -747,18 +750,11 @@ def _style_chain(el, body, parents):
 
     chain = []
     for el in chain_els:
-        style_attr = el.get('style') or ''
-        inline = {}
-        for part in style_attr.split(';'):
-            c = part.find(':')
-            if c < 1:
-                continue
-            inline[part[:c].strip().lower()] = (part[c + 1:].strip().lower(), True)
         chain.append({
             'tag': el.tag.split('}')[-1].lower(),
             'classes': set((el.get('class') or '').split()),
             'id': el.get('id'),
-            'inline': inline,
+            'inline': _declarations(el.get('style') or ''),
         })
     return chain
 

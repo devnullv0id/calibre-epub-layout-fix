@@ -92,6 +92,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Kindle or the small screen of a phone. Some books show a small image as wide as the page on phones
   that way, and it was taken for a full-page image everywhere.
 - CSS rules with a `>` in the selector, such as `div > img`, were ignored, along with the size they set.
+- An image with `!important` in its `style` attribute was never taken for a full-page image, however
+  wide it was. And a `style` attribute won over a stylesheet rule that says `!important`, which has
+  to be the other way round.
 
 ### Added
 

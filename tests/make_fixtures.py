@@ -656,6 +656,10 @@ def linked(sheet, body=IMAGE):
     return page(body, '\n    <link rel="stylesheet" type="text/css" href="%s"/>' % sheet)
 
 
+def styled(style):
+    return IMAGE.replace('<img', '<img style="%s"' % style)
+
+
 sheets = {
     "style.css": CSS,
     "statements.css": '@charset "utf-8";\n@namespace epub "http://www.idpf.org/2007/ops";\n'
@@ -687,6 +691,12 @@ sizes = {
     "small-child-far.xhtml": sized('.top > div img { width: 30%; }',
                                    '<div class="top"><div>%s</div></div>' % IMAGE),
     "full-grandchild.xhtml": sized('body > img { width: 30%; }'),
+    "full-inline.xhtml": sized('img { width: 30%; }', styled('width: 90%')),
+    "full-inline-important.xhtml": sized('', styled('width: 90% !important')),
+    "full-both-important.xhtml": sized('img { width: 30% !important; }',
+                                       styled('width: 90% !important')),
+    "small-sheet-important.xhtml": sized('img { width: 30% !important; }', styled('width: 90%')),
+    "small-first-important.xhtml": sized('img { width: 30% !important; width: 90%; }'),
 }
 build("sizes.epub", dict(sheets, **sizes, **{
     "map.png": png(1200, 1800),
