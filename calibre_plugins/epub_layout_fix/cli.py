@@ -20,6 +20,7 @@ a command line that wrote every book on every pass would churn a library forever
 
 from __future__ import annotations
 
+import glob
 import json
 import os
 import shutil
@@ -261,7 +262,7 @@ def collect_files(paths, recursive, warnings, extra_formats=(), output_dir=None)
             for full in _best_of(files):
                 add(full)
 
-    for p in paths:
+    for p in _expand(paths):
         if os.path.isdir(p):
             if recursive:
                 for root, dirs, files in os.walk(p):
@@ -276,6 +277,13 @@ def collect_files(paths, recursive, warnings, extra_formats=(), output_dir=None)
         else:
             warnings.append('no such file or directory: %s' % p)
     return found
+
+
+def _expand(paths):
+    """The paths, with what a ``*`` or ``?`` stands for. The shells of Windows leave that to us."""
+    for p in paths:
+        found = [] if os.path.exists(p) else sorted(glob.glob(p.replace('[', '[[]')))
+        yield from found or [p]
 
 
 def _stem(path):

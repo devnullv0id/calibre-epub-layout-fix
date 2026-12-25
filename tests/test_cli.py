@@ -200,6 +200,19 @@ def check_collect(tmp):
     cli.collect_files([os.path.join(tmp, 'nope')], False, warnings)
     check('collect', warnings, 'a missing path is a warning, not a crash')
 
+    # the shells of Windows hand wildcards on as they are
+    odd = os.path.join(tmp, 'books [old]')
+    os.makedirs(odd)
+    for name in ('a [1].epub', 'b.epub', 'c.txt'):
+        shutil.copy(one, os.path.join(odd, name))
+    for pattern, wanted in (('*.epub', ['a [1].epub', 'b.epub']), ('a [1].epub', ['a [1].epub']),
+                            ('?.*', ['b.epub', 'c.txt']), ('*.mobi', [])):
+        warnings = []
+        names = [os.path.basename(f)
+                 for f in cli.collect_files([os.path.join(odd, pattern)], False, warnings)]
+        check('collect', names == wanted and bool(warnings) == (not wanted),
+              '%s stands for %r %r' % (pattern, names, warnings))
+
     # a directory scan must widen when --convert is on, or "--convert --recursive ~/Books" walks
     # straight past every AZW3 in the library
     from calibre_plugins.epub_layout_fix import jobs
