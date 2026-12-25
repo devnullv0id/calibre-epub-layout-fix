@@ -245,6 +245,22 @@ def beautify_book(path, log=None):
     return True, 'pretty-printed', changed
 
 
+def correct_errors(path, log=None):
+    """Correct what calibre's *Check book* finds. -> ``(ok, message, changed, corrected, left)``
+
+    The last two are what :func:`checkbook.correct` returns.
+    """
+    from calibre_plugins.epub_layout_fix.checkbook import correct
+
+    outcome = []
+    try:
+        changed = _change_book(path, lambda book: outcome.extend(correct(book)), log,
+                               tweak_mode=True)
+    except Exception as e:                                     # noqa: BLE001
+        return False, '%s: %s' % (type(e).__name__, e), False, {}, {}
+    return True, '', changed, *outcome
+
+
 def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_version='3',
                     abort=None):
     """Convert any calibre-readable format to EPUB, in a process of its own as calibre does it.
@@ -334,8 +350,8 @@ def _convert(src_path, dest_path, recs, target_version, log_level):
 
 def process_book(path, settings, polish_ops=None, target_version='3',
                  convert_from=None, recommendations=None, log=None, progress=None,
-                 beautify=False, prefix='', abort=None):
-    """The whole pipeline for one file: convert -> polish -> upgrade -> fix -> beautify.
+                 beautify=False, prefix='', abort=None, check_book=False):
+    """The whole pipeline for one file: convert -> polish -> upgrade -> fix -> check -> beautify.
 
     ``progress(fraction, message)`` is called as each stage starts, so the job list shows what
     is actually happening rather than a single "Starting ..." for the whole run. That is also
@@ -349,7 +365,7 @@ def process_book(path, settings, polish_ops=None, target_version='3',
         if progress is not None:
             progress(frac, (prefix + msg) if prefix else msg)
 
-    steps, rewritten_by = [], []
+    steps, rewritten_by, corrected, left = [], [], {}, {}
     try:
         before = None if convert_from else _content(path)
         if convert_from:
@@ -381,6 +397,15 @@ def process_book(path, settings, polish_ops=None, target_version='3',
             error = _('the repaired copy did not pass the check, so nothing was saved')
         steps.append(('fix', not error, result.error or '; '.join(result.problems)))
 
+        if check_book and not error:
+            # after the fix, which settles some errors with the pages it writes
+            step(0.86, _('Correcting what Check book finds'))
+            ok, msg, changed, corrected, left = correct_errors(path, log)
+            steps.append(('check', ok, msg))
+            if changed:
+                rewritten_by.append('check')
+            # a failed correction is not fatal; the layout fixes are still worth saving
+
         if beautify and not error:
             # last, or the pages the fix has written would be left for the next run to format, which
             # would save every repaired book once more
@@ -395,19 +420,20 @@ def process_book(path, settings, polish_ops=None, target_version='3',
         if rewritten_by and _content(path) == before:
             rewritten_by = []
         step(1.0, _('nothing saved') if prefix else _('Done'))
-        return as_dict(path, steps, result, error, rewritten_by)
+        return as_dict(path, steps, result, error, rewritten_by, corrected, left)
     except Cancelled:
         return as_dict(path, steps, None, 'cancelled')
     except Exception:                                          # noqa: BLE001
         return as_dict(path, steps, None, traceback.format_exc())
 
 
-def as_dict(path, steps, result, error, rewritten_by=()):
+def as_dict(path, steps, result, error, rewritten_by=(), corrected=None, left=None):
     """The result shape every caller sees. Public: the command line builds one for a book
     that never reached the pipeline, so a skip and a run report the same way.
 
     ``changed`` is about the layout fix. ``rewritten_by`` has the other stages that left the book
-    with another content, but for the upgrade, which :func:`worth_saving` explains."""
+    with another content, but for the upgrade, which :func:`worth_saving` explains. ``corrected`` and
+    ``left`` are what *Check book* found, as ``{error: number}``."""
     d = {
         'path': path,
         'name': os.path.basename(path),
@@ -418,6 +444,8 @@ def as_dict(path, steps, result, error, rewritten_by=()):
         'svg_repaired': 0,
         'cover_fixed': False,
         'dead_links': 0,
+        'corrected': dict(corrected or {}),
+        'left': dict(left or {}),
         'skipped': 0,
         'changed': False,
         'details': [],
@@ -441,17 +469,26 @@ def as_dict(path, steps, result, error, rewritten_by=()):
 
 #: What the stages around the layout fix are called where the user reads about them.
 STAGE_NAMES = {'convert': _('the conversion'), 'polish': _('polishing'),
-               'upgrade': _('the EPUB 3 upgrade'), 'beautify': _('beautifying')}
+               'upgrade': _('the EPUB 3 upgrade'), 'check': _('the Check book corrections'),
+               'beautify': _('beautifying')}
 
 
 def worth_saving(result):
     """Whether a run has made something of the book that the buttons should save.
 
-    A conversion always has, polish and beautify if they changed something. The upgrade to EPUB 3
-    does not count: it would replace almost every EPUB 2 in a library, and none of them would look
-    any different.
+    A conversion always has, polish, the corrections and beautify if they changed something. The
+    upgrade to EPUB 3 does not count: it would replace almost every EPUB 2 in a library, and none of
+    them would look any different.
     """
     return bool(result.get('changed') or result.get('rewritten_by'))
+
+
+def corrections(result):
+    """What *Check book* found in a book, in up to two lines: what was corrected and what is left."""
+    return [line % ', '.join('%s (%d)' % error for error in errors.items())
+            for line, errors in ((_('Check book, corrected: %s'), result.get('corrected')),
+                                 (_('Check book, left as it is: %s'), result.get('left')))
+            if errors]
 
 
 def failed_stages(result):
@@ -464,7 +501,7 @@ def failed_stages(result):
         return []
     return [_('%(stage)s failed: %(why)s') % {'stage': STAGE_NAMES[stage], 'why': why}
             for stage, ok, why in result.get('steps', ())
-            if not ok and stage in ('polish', 'upgrade', 'beautify')]
+            if not ok and stage in ('polish', 'upgrade', 'check', 'beautify')]
 
 
 def run_report(job, notifications=None, abort=None, log=None):
@@ -513,7 +550,8 @@ def run_single(job, notifications=None, abort=None, log=None):
         job['path'], job['settings'], job.get('polish_ops'),
         job.get('target_version', '3'), job.get('convert_from'),
         job.get('recommendations'), log, progress=progress,
-        beautify=job.get('beautify', False), prefix=prefix, abort=abort)
+        beautify=job.get('beautify', False), prefix=prefix, abort=abort,
+        check_book=job.get('check_book', False))
 
     res['book_id'] = job.get('book_id')
     res['title'] = title

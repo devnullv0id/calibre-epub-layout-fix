@@ -544,9 +544,11 @@ def check_saving(legacy_db, tmp):
     text = os.path.join(tmp, 'sound.txt')
     with open(text, 'w', encoding='utf-8') as f:
         f.write('Chapter One\n\nJust enough text to convert.\n')
+    faulty = add('With A Fault', 'EPUB',
+                 make_broken_epub(os.path.join(tmp, 'faulty.epub'), 'badimg'))
     pristine = content(three)
     off = {'polish_enabled': False, 'polish_ops': {}, 'beautify': False, 'fix_covers': False,
-           'target_epub_version': '3'}
+           'target_epub_version': '3', 'check_book': False}
     polish = {'polish_enabled': True, 'polish_ops': {'jacket': True}}
     saved = {k: prefs.get(k) for k in off}
     real_question = _gui2.question_dialog
@@ -559,7 +561,10 @@ def check_saving(legacy_db, tmp):
                 ('what beautify changed is', three, {'beautify': True}, True, 'beautifying'),
                 ('but not again either', three, {'beautify': True}, False, None),
                 ('nor if each of the two only undoes what the other does', three,
-                 dict(polish, beautify=True), False, None)):
+                 dict(polish, beautify=True), False, None),
+                ('a fault that Check book finds is no reason if it is left', faulty, {}, False, None),
+                ('what is corrected is saved', faulty, {'check_book': True}, True, 'the Check book'),
+                ('but not again', faulty, {'check_book': True}, False, None)):
             for k, v in dict(off, **options).items():
                 prefs[k] = v
             before = content(book_id)
@@ -568,6 +573,12 @@ def check_saving(legacy_db, tmp):
             check('save', ('Books changed: 1' in summary) == worth
                   and (not worth or 'rewritten by ' + stage in details),
                   'and the summary knows: %r' % (summary.splitlines()[1:2] + details.splitlines()))
+            if worth and options.get('check_book'):
+                check('save', 'Check book errors corrected: 1' in summary
+                      and 'Check book errors left as they are: 1' in summary
+                      and 'Check book, corrected: ' in details
+                      and 'Check book, left as it is: ' in details,
+                      'as well as what Check book found:\n%s\n%s' % (summary, details))
         check('save', content(three, 'ORIGINAL_EPUB') == pristine,
               'the first of them kept the original')
 
@@ -1269,8 +1280,9 @@ def check_failed_stage(legacy_db, tmp):
     result, text = run()
     check('stage', result['changed'] and not result['error'],
           'the layout is repaired all the same: %s' % (result['error'] or result['details']))
-    check('stage', 'Stages that failed: 1' in text and 'No Container: polishing failed: ' in text,
-          'the summary names the stage:\n%s' % text)
+    check('stage', 'Stages that failed: 2' in text and 'No Container: polishing failed: ' in text
+          and 'No Container: the Check book corrections failed: ' in text,
+          'the summary names the stages:\n%s' % text)
     result, text = run()
     check('stage', not result['changed'] and 'polishing failed' in text,
           'and does so when there was nothing to repair:\n%s' % text)

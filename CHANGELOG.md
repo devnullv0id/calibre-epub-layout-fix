@@ -246,6 +246,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Errors that calibre's *Check book* finds are corrected**, after the layout fixes and without
+  changing how the book looks. Wrong file types in the manifest, links that differ from the file in
+  upper and lower case, references to an `id` that is not there, a spine without its `toc.ncx` and
+  cover entries that a Nook cannot read. Whatever is left is listed in the summary. It is on by
+  default; there is a box for it on the page *Layout fixes*. A book is saved even if nothing else was
+  wrong with it.
 - `tests/test_oracle.py`, which runs calibre's own *Tools → Check book* before and after the fix
   and fails if a warning or error class appears more often afterwards - the only suite that judges
   the plugin by something other than its own assumptions. Over 32 real books, 11 came out cleaner.

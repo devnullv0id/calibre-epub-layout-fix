@@ -64,6 +64,17 @@ as the screen and cuts it off at the bottom. The plugin gives it the height of t
 background, which is white by default. A cover page with text on it is not painted, since the text
 would end up black on black; it is treated like any other page.
 
+**Errors that Check book finds.** The editor of calibre can check a book (*Tools → Check book*), and
+few books come out of that without a finding. Those that can be corrected without changing how the
+book looks are corrected after the layout fixes:
+
+- a file type in the manifest that is not that of the file
+- links and pictures that differ from the name of the file in upper and lower case
+- references to an `id` that is not on the page, as in `aria-describedby`
+- a spine that does not name the `toc.ncx`, and a cover entry that a Nook cannot read
+
+Whatever else Check book finds is left as it is, and the summary lists it for each book.
+
 ### How
 
 Qualifying pages are rewritten as a self-contained SVG page object, so the SVG renderer fits the
@@ -115,18 +126,19 @@ calibre's *Bulk convert* window instead, the same choice calibre's own Convert a
 what the bulk window cannot specify and the window's settings layer on top. The plugin reads those
 saved settings but never writes them back.
 
-A converted book is always saved. An EPUB that was there before is only replaced if polish, beautify
-or the layout fix changed something in it. The upgrade to EPUB 3 is no reason by itself, or almost
-every EPUB 2 in a library would be replaced without looking any different.
+A converted book is always saved. An EPUB that was there before is only replaced if polish, beautify,
+the layout fix or the correction of errors changed something in it. The upgrade to EPUB 3 is no reason
+by itself, or almost every EPUB 2 in a library would be replaced without looking any different.
 
 ### Report, dry run and flags
 
 **Report** runs the same detection as a real run and writes nothing, giving one row per book that
 expands to one row per page examined: what was done or skipped, the category, the image size and
 the reason. **Export CSV** writes the lot to a file. Useful for answering "which of these 900 books
-actually need work?" before letting the plugin near them.
+actually need work?" before letting the plugin near them. It is about the layout only, not about the
+errors that Check book finds.
 
-**Dry run** goes further: it does the entire job — convert, polish, upgrade, repair, verify,
+**Dry run** goes further: it does the entire job — convert, polish, upgrade, repair, verify, correct,
 beautify — on a temporary copy and then discards it, so it answers "what would a real run *produce*?"
 rather than "what does this EPUB look like now?". It says so everywhere it could be mistaken for a
 real run: the job name, each stage in the Status column, the finished state (*Dry run - discarded*)
@@ -167,6 +179,7 @@ book, the second fetches remote URLs. Neither belongs in something that fires un
 | Dark letterbox bands | on | Paint the bands around the cover. Off states `transparent`, so it also clears a background the book already had |
 | Letterbox colour | `#000000` | Any hex colour |
 | Target EPUB version | EPUB 3 | EPUB 3 upgrades book internals first; EPUB 2 leaves the version alone |
+| Correct the errors that Check book finds | on | Runs after the layout fixes and does not change how the book looks |
 | Polish | calibre's own settings | calibre's polish operations, run before the layout fixes |
 | Beautify all files | off | Pretty-print the book's source after the layout fixes, cosmetic only |
 | Dry run | off | Do all the work, then discard the result instead of saving it |

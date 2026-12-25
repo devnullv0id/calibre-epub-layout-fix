@@ -489,7 +489,7 @@ def run_config_checks():
     try:
         for key, value in (('fix_images', False), ('min_width_percent', 42.5),
                            ('cover_color', '#abcdef'), ('target_epub_version', '2'),
-                           ('beautify', True), ('auto_on_import', True),
+                           ('beautify', True), ('check_book', False), ('auto_on_import', True),
                            ('auto_debounce_secs', 7), ('auto_max_books', 3)):
             config.prefs[key] = value
 
@@ -498,6 +498,8 @@ def run_config_checks():
               and s['cover_color'] == '#abcdef', 'engine settings read back: %s' % s)
         check('config', config.target_epub_version() == '2', 'target version read back')
         check('config', config.beautify_enabled() is True, 'beautify read back')
+        check('config', config.check_book_enabled() is False, 'the Check book corrections read back')
+        check('config', config.prefs.defaults['check_book'] is True, 'which are on by default')
         a = config.auto_settings()
         check('config', a['enabled'] and a['debounce'] == 7 and a['max_books'] == 3,
               'automatic settings read back: %s' % a)

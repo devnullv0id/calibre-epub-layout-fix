@@ -110,6 +110,19 @@ def main():
         state['layout_panel'] = w
     check('LayoutFixWidget builds and commits', build_layout_panel)
 
+    def check_book_box():
+        w = panel.LayoutFixWidget(None)
+        assert w.check_book.isChecked(), 'it is on unless somebody turned it off'
+        w.check_book.setChecked(False)
+        w.commit()
+        assert not config.check_book_enabled(), 'the box is not saved'
+        again = panel.LayoutFixWidget(None)
+        assert not again.check_book.isChecked(), 'and not shown as it was saved'
+        w.restore_defaults()
+        w.commit()
+        assert config.check_book_enabled(), 'Restore defaults does not reach it'
+    check('the box for the Check book corrections works', check_book_box)
+
     def build_polish_panel():
         w = panel.PolishWidget(None)
         assert w.boxes, 'no operation checkboxes'

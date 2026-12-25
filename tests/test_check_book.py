@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""The stage that corrects what calibre's *Check book* finds, judged by Check book itself.
+
+    calibre-debug tests/test_check_book.py
+
+Every book here is built with the faults first. That Check book finds them in the book as it was is
+part of each test, or finding none of them afterwards would prove nothing.
+"""
+
+import contextlib
+import io
+import os
+import posixpath
+import re
+import shutil
+import sys
+import tempfile
+import zipfile
+from collections import Counter
+from urllib.parse import unquote
+from xml.etree import ElementTree as ET
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+FAILURES = []
+
+
+def check(name, cond, msg):
+    print(('  PASS  ' if cond else '  FAIL  ') + '%-14s %s' % (name, msg))
+    if not cond:
+        FAILURES.append('%s: %s' % (name, msg))
+
+
+def findings(path):
+    """What Check book finds in a book, and how often."""
+    from calibre.ebooks.oeb.polish.check.main import run_checks
+    from calibre.ebooks.oeb.polish.container import get_container
+    from calibre.utils.logging import Log
+    return Counter(type(error).__name__
+                   for error in run_checks(get_container(path, Log(), tweak_mode=True)))
+
+
+def content(path):
+    """The files of a book, without the time at which calibre has packed it."""
+    with zipfile.ZipFile(path) as z:
+        return {name: re.sub(rb'(?<=property="dcterms:modified")[^<]*', b'', z.read(name))
+                for name in z.namelist()}
+
+
+def links(path):
+    """What the links of a book say, each with what there is to read where it leads."""
+    trees = {name: ET.fromstring(data) for name, data in content(path).items()
+             if name.endswith(('.xhtml', '.ncx'))}
+    found = []
+    for name, root in trees.items():
+        for el in root.iter():
+            tag = el.tag.rpartition('}')[2]
+            if tag not in ('a', 'content'):
+                continue
+            target, _hash, place = unquote(el.get('href') or el.get('src')).partition('#')
+            page = trees.get(posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
+                             if target else name)
+            if page is not None and place:
+                page = next((e for e in page.iter() if e.get('id') == place), None)
+            found.append((''.join(el.itertext()),
+                          None if page is None else ' '.join(''.join(page.itertext()).split())))
+    return sorted(found)
+
+
+def process(book, **options):
+    from calibre_plugins.epub_layout_fix import jobs
+    from calibre_plugins.epub_layout_fix.config import current_settings
+    return jobs.process_book(book, current_settings(), **dict({'check_book': True}, **options))
+
+
+def faults(tmp):
+    """A book with the faults that calibre can correct by itself."""
+    from make_fixtures import CSS, build, epub_page, opf, page, png
+    ncx = ('<?xml version="1.0" encoding="utf-8"?>\n'
+           '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>\n'
+           '  <navPoint id="one" playOrder="1"><navLabel><text>One</text></navLabel>'
+           '<content src="p1.xhtml"/></navPoint>\n</navMap></ncx>\n')
+    built = build('faults.epub', {
+        'style.css': CSS,
+        'a.png': png(300, 200),
+        'b.jpg': png(300, 200),
+        'toc.ncx': ncx,
+        'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
+                               '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
+        'p1.xhtml': page('<h1>One</h1>\n<p aria-describedby="nobody">Two pictures: '
+                         '<img src="A.png" alt="a"/> <img src="b.jpg" alt="b"/></p>'),
+        'content.opf': opf('3.0', [('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
+                                   ('p1', 'p1.xhtml', 'application/xhtml+xml'),
+                                   ('css', 'style.css', 'text/css'),
+                                   ('ncx', 'toc.ncx', 'application/x-dtbncx+xml'),
+                                   ('img', 'a.png', 'image/x-png'),
+                                   ('jpg', 'b.jpg', 'image/png')], ['p1', 'jpg']).replace(
+            '</metadata>', '  <meta content="img" name="cover"/>\n  </metadata>')})
+    return shutil.move(built, os.path.join(tmp, 'faults.epub'))
+
+
+def check_corrections(tmp):
+    print('\n=== what Check book finds is corrected ===')
+    from calibre_plugins.epub_layout_fix import jobs
+    book = faults(tmp)
+    before, led_to = findings(book), links(book)
+    for kind in ('CaseMismatch', 'DanglingIdReference', 'NookCover', 'MissingNCXRef'):
+        check('before', before[kind] == 1, 'the book has a %s: %s' % (kind, dict(before)))
+    check('before', before['MimetypeMismatch'] == 2, 'and two pictures of another type')
+    check('before', before['BadSpineMime'] == 1, 'and one of them in place of a page')
+
+    res = process(book)
+    after = findings(book)
+    check('correct', not res['error'] and ('check', True, '') in res['steps'],
+          'the stage worked: %s' % (res['error'] or res['steps'],))
+    # The picture that is called .jpg is a PNG, as its entry in the manifest says. calibre would
+    # rather believe the name.
+    check('correct', after == {'MimetypeMismatch': 1, 'BadSpineMime': 1},
+          'only two are left: %s' % dict(after))
+    check('correct', b'href="b.jpg" media-type="image/png"' in content(book)['content.opf'],
+          'both of the picture that is right about its type')
+    check('correct', links(book) == led_to, 'every link leads where it did: %s' % links(book))
+    check('correct', res['rewritten_by'] == ['check'], 'the stage has rewritten the book')
+    check('report', sum(res['corrected'].values()) == 5 and sum(res['left'].values()) == 2,
+          'the result says how many: %s, %s' % (res['corrected'], res['left']))
+    said = jobs.corrections(res)
+    check('report', len(said) == 2 and said[0].startswith('Check book, corrected: ')
+          and re.match(r'Check book, left as it is: \D+ \(1\), \D+ \(1\)$', said[1]),
+          'and so do the lines for the summary: %s' % said)
+
+    first = content(book)
+    res = process(book)
+    check('twice', content(book) == first and not res['rewritten_by'] and not res['corrected'],
+          'another run has nothing to do: %s' % res['rewritten_by'])
+
+
+def check_off(tmp):
+    print('\n=== without the stage ===')
+    book = faults(tmp)
+    before = findings(book)
+    res = process(book, check_book=False)
+    check('off', findings(book) == before, 'everything is left as it was: %s' % dict(before))
+    check('off', 'check' not in [s[0] for s in res['steps']] and not res['rewritten_by']
+          and not res['corrected'], 'and the result does not mention it: %s' % res['steps'])
+
+
+def check_failing(tmp):
+    print('\n=== a book the stage cannot work on ===')
+    from calibre_plugins.epub_layout_fix import checkbook, jobs
+
+    book = faults(tmp)
+    untouched = content(book)
+
+    def cut(container, errors):
+        """No correction there is loses any text, so that takes one of its own."""
+        body = container.parsed('p1.xhtml').xpath('//*[local-name()="p"]')[0]
+        body.getparent().remove(body)
+        container.dirty('p1.xhtml')
+
+    real = checkbook.CORRECTIONS['NookCover']
+    checkbook.CORRECTIONS['NookCover'] = cut
+    try:
+        res = process(book)
+    finally:
+        checkbook.CORRECTIONS['NookCover'] = real
+    check('failing', content(book) == untouched and not res['rewritten_by'],
+          'a correction that would lose text costs the book nothing')
+    failed = jobs.failed_stages(res)
+    check('failing', not res['error'] and len(failed) == 1 and 'Check book' in failed[0],
+          'and it is said: %s' % failed)
+
+
+def main():
+    from calibre.customize.ui import initialize_plugins
+    initialize_plugins()
+    sys.path.insert(0, HERE)
+    with contextlib.redirect_stdout(io.StringIO()):
+        import make_fixtures                                   # noqa: F401 - builds all of its books
+    tmp = tempfile.mkdtemp(prefix='eplfcheck')
+    try:
+        check_corrections(tmp)
+        check_off(tmp)
+        check_failing(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
+
+    print('\n%d failure(s)' % len(FAILURES))
+    for f in FAILURES:
+        print('   !!', f)
+    return 1 if FAILURES else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

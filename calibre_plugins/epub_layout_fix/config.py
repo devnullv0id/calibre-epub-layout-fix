@@ -20,6 +20,9 @@ prefs.defaults['polish_ops'] = {}          # empty -> seeded from calibre's own 
 #: rewrites every document, so a book needing no repair still comes out "changed".
 prefs.defaults['beautify'] = False
 
+#: Correct what calibre's Check book finds. On by default, like the repairs of the layout.
+prefs.defaults['check_book'] = True
+
 #: Process the book for real, then throw the result away instead of saving it. Not an engine
 #: setting - the engine always does the same work; this only decides whether it is kept.
 prefs.defaults['dry_run'] = False
@@ -69,6 +72,10 @@ def polish_settings(automatic=False):
 
 def beautify_enabled():
     return bool(prefs.get('beautify', False))
+
+
+def check_book_enabled():
+    return bool(prefs.get('check_book', True))
 
 
 def dry_run_enabled():

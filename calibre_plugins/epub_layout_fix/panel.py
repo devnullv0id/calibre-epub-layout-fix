@@ -170,6 +170,13 @@ class LayoutFixWidget(_PluginWidget):
             'EPUB 3-only properties="svg" manifest attribute is then not written.'))
         oform.addRow(_('Target EPUB version:'), self.epub_version)
 
+        self.check_book = QCheckBox(_('Correct the errors that calibre\'s Check book finds'))
+        self.check_book.setToolTip(_(
+            'Check book is in the Tools menu of calibre\'s editor. The errors in it that can be '
+            'corrected without changing how the book looks are corrected after the layout fixes. '
+            'The others are left alone and listed in the summary.'))
+        oform.addRow(self.check_book)
+
         self.dry_run = QCheckBox(_('Dry run: do all the work, then throw the result away'))
         self.dry_run.setToolTip(_(
             'The book is converted, polished and repaired exactly as it would be, and the result '
@@ -204,6 +211,7 @@ class LayoutFixWidget(_PluginWidget):
         self.fix_covers.setChecked(bool(prefs['fix_covers']))
         self.dark_cover.setChecked(bool(prefs['dark_cover']))
         self.cover_color.setText(str(prefs['cover_color']))
+        self.check_book.setChecked(bool(prefs.get('check_book', True)))
         self.dry_run.setChecked(bool(prefs.get('dry_run', False)))
         want = str(prefs.get('target_epub_version', '3'))
         idx = self.epub_version.findData(want)
@@ -221,6 +229,7 @@ class LayoutFixWidget(_PluginWidget):
         colour = (self.cover_color.text() or '').strip()
         prefs['cover_color'] = colour if re.match(r'^#[0-9A-Fa-f]{6}$', colour) else '#000000'
         prefs['target_epub_version'] = self.epub_version.currentData() or '3'
+        prefs['check_book'] = self.check_book.isChecked()
         prefs['dry_run'] = self.dry_run.isChecked()
 
 

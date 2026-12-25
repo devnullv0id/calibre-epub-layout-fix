@@ -19,8 +19,8 @@ from calibre.ptempfile import PersistentTemporaryFile
 
 from calibre_plugins.epub_layout_fix import jobs as jobs_module
 from calibre_plugins.epub_layout_fix.config import (auto_settings, beautify_enabled,
-                                                    current_settings, dry_run_enabled,
-                                                    polish_settings,
+                                                    check_book_enabled, current_settings,
+                                                    dry_run_enabled, polish_settings,
                                                     target_epub_version)
 
 __license__ = 'GPL v3'
@@ -404,6 +404,8 @@ class _BaseGui(InterfaceAction):
         svgs = sum(r.get('svg_repaired', 0) for r in changed)
         covers = sum(1 for r in changed if r.get('cover_fixed'))
         dead = sum(r.get('dead_links', 0) for r in changed)
+        corrected = sum(sum(r.get('corrected', {}).values()) for r in changed)
+        left = sum(sum(r.get('left', {}).values()) for r in results)
 
         dry = [r for r in results if r.get('dry_run')]
         lines = []
@@ -418,7 +420,10 @@ class _BaseGui(InterfaceAction):
             _('Stretched SVG/cover repairs: %d') % svgs,
             _('Covers repaired: %d') % covers,
             _('Dead references removed: %d') % dead,
+            _('Check book errors corrected: %d') % corrected,
         ]
+        if left:
+            lines.append(_('Check book errors left as they are: %d') % left)
         if cancelled:
             lines.append('')
             lines.append(_('Cancelled: %d') % cancelled)
@@ -440,11 +445,12 @@ class _BaseGui(InterfaceAction):
         detail = []
         for r in results:
             rewritten_by = [jobs_module.STAGE_NAMES[s] for s in r.get('rewritten_by', ())]
-            if r.get('details') or r.get('problems') or rewritten_by:
+            corrections = jobs_module.corrections(r)
+            if r.get('details') or r.get('problems') or rewritten_by or corrections:
                 detail.append(r.get('title') or r['name'])
                 if rewritten_by:
                     detail.append('    ' + _('rewritten by %s') % ', '.join(rewritten_by))
-                detail.extend('    ' + d for d in r.get('details', []))
+                detail.extend('    ' + d for d in r.get('details', []) + corrections)
                 detail.extend('    !! ' + p for p in r.get('problems', []))
 
         # A dry run leaves the books untouched, so whatever would have changed still needs work
@@ -541,6 +547,7 @@ class _BaseGui(InterfaceAction):
                 'polish_ops': polish_ops if polish_on else None,
                 'target_version': target_epub_version(),
                 'beautify': beautify,
+                'check_book': check_book_enabled(),
                 'dry_run': dry_run,
                 'temp_files': [src.name, out.name] + [opf for _name, opf, _level in metadata],
             })
@@ -570,6 +577,7 @@ class _BaseGui(InterfaceAction):
                 'polish_ops': polish_ops if polish_on else None,
                 'target_version': target_epub_version(),
                 'beautify': beautify,
+                'check_book': check_book_enabled(),
                 'dry_run': dry_run,
                 'temp_files': [pt.name],
             })

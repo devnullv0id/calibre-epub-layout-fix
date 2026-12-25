@@ -48,6 +48,7 @@ calibre-debug tests/test_library.py               # throwaway library, action pa
 calibre-debug tests/test_progress.py              # job stages
 calibre-debug tests/test_cli.py                   # the command line, end to end
 calibre-debug tests/test_oracle.py                # calibre's own Check book, before vs after
+calibre-debug tests/test_check_book.py            # the stage that corrects what Check book finds
 ```
 
 `test_oracle.py` is the only suite that judges the fix by something other than the plugin's own
@@ -78,6 +79,7 @@ read back through `config` is the one the engine receives.
 | File | Contains |
 |---|---|
 | `fixer.py` | The engine. No calibre or Qt imports, so it is testable on its own |
+| `checkbook.py` | The corrections of what calibre's Check book finds |
 | `jobs.py` | Worker entry points; runs on calibre's job thread, conversions in a process of their own; never touches the GUI |
 | `ui.py` | The four `InterfaceAction`s and the job plumbing |
 | `cli.py` | The command line, reached through `Plugin.cli_main` |
