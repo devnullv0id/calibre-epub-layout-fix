@@ -126,6 +126,17 @@ def dangling_fragments(path):
     return out
 
 
+def doubled_ids(path):
+    """Every id a page declares more than once, which leaves it open where a link to it leads."""
+    out = set()
+    with zipfile.ZipFile(path) as z:
+        for n in z.namelist():
+            if n.lower().endswith(('.xhtml', '.html', '.htm')):
+                ids = re.findall(r'\bid\s*=\s*"([^"]+)"', z.read(n).decode('utf-8', 'replace'))
+                out |= {'%s#%s' % (n, i) for i in ids if ids.count(i) > 1}
+    return out
+
+
 def assert_sound(group, label, original, path, changed_entries, anchors_kept=True):
     """Everything that must be true of a rebuilt book, whatever the settings were."""
     with zipfile.ZipFile(path) as z:
@@ -159,6 +170,9 @@ def assert_sound(group, label, original, path, changed_entries, anchors_kept=Tru
 
     bad = unresolved_refs(path)
     check(group, not bad, '%s: no dangling references (%s)' % (label, bad[:3]))
+
+    twice = doubled_ids(path) - doubled_ids(original)
+    check(group, not twice, '%s: no id appears twice (%s)' % (label, sorted(twice)[:3]))
 
     # Only the anchors this run broke count. A book can arrive with broken ones of its own, and
     # measuring against zero rather than against the input is what produced 115 false failures
@@ -210,6 +224,7 @@ COMBOS = [
     ('threshold-0',         {'min_width_percent': 0.0}),
     ('threshold-100',       {'min_width_percent': 100.0}),
     ('everything-off',      {'fix_images': False, 'fix_covers': False}),
+    ('captions-multi-on',   {'fix_captioned': True, 'fix_multi_image': True}),
     ('all-on-loose',        {'min_width_percent': 10.0, 'dark_cover': True,
                              'cover_color': '#ff0000'}),
 ]

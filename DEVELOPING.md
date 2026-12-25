@@ -62,7 +62,7 @@ The engine imports nothing from calibre or Qt, so `test_fixer.py` runs under a p
 Its parity test checks for identical results to the PowerShell implementation this was ported from,
 across the same 21-book library.
 
-`test_matrix.py` is the broad one. It crosses ten settings combinations with every fixture and any
+`test_matrix.py` is the broad one. It crosses eleven settings combinations with every fixture and any
 books you hand it (or a folder in `EPLF_BOOKS`), then checks what has to hold whatever is switched
 on: the archive is a valid EPUB with every CRC intact, every XHTML and the OPF still parse, no
 entry is gained or lost, anything not meant to be touched is byte-identical, nothing references a

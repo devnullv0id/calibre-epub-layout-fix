@@ -355,6 +355,26 @@ def test_rebuilt_pages(workdir):
     check('namedanchor', '<svg' in t and ids == ['plate', 'map'],
           'every <a name> is still there to link to, once: %s' % ids)
 
+    # ---- a caption is everything on the page but the image ----
+    res, z = fixed(workdir, 'captionbox', fix_captioned=True)
+    check('captionbox', res.image_pages == 2, 'both pages are rebuilt: %s' % res.details)
+    root = ET.fromstring(page(z, 'p1.xhtml'))
+    caption = root.find('.//%sdiv[@class="eplf-caption"]' % XH)
+    words = ' '.join(''.join(caption.itertext()).split()) if caption is not None else None
+    check('captionbox', words == 'Plate IV Terra nova',
+          'words in the box of the image stay, next to those outside it: %r' % words)
+    legend = root.find('.//%sp[@id="legend"]' % XH)
+    check('captionbox', legend is not None and legend.find(XH + 'a') is not None and dict(
+        legend.attrib) == {'id': 'legend', '{http://www.w3.org/XML/1998/namespace}lang': 'la',
+                           '{http://www.idpf.org/2007/ops}type': 'caption'},
+          'with their markup: %s' % (legend.attrib if legend is not None else None))
+    ids = sorted(el.get('id') for el in root.iter() if el.get('id') and el.tag.startswith(XH))
+    check('captionbox', ids == ['box', 'head', 'legend', 'map'], 'every id is there once: %s' % ids)
+    words = ' '.join(''.join(ET.fromstring(page(z, 'p2.xhtml')).find(XH + 'body').itertext())
+                     .replace('Map', '').split())
+    check('captionbox', words == 'Fig. 1 The north.',
+          'words around the image itself stay too: %r' % words)
+
 
 # ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.

@@ -40,7 +40,11 @@ XLINK_NS = 'http://www.w3.org/1999/xlink'
 XH = '{%s}' % XHTML_NS
 SVG = '{%s}' % SVG_NS
 XLINK = '{%s}' % XLINK_NS
-XML_LANG = '{http://www.w3.org/XML/1998/namespace}lang'
+XML_NS = 'http://www.w3.org/XML/1998/namespace'
+XML_LANG = '{%s}lang' % XML_NS
+
+#: The namespaces whose attributes a generated page can hold, and the prefixes it knows them by.
+ATTRIBUTE_PREFIXES = {XML_NS: 'xml', 'http://www.idpf.org/2007/ops': 'epub'}
 
 COVER_MARKER = 'epub-layout-fix:cover-bg'
 
@@ -746,40 +750,45 @@ def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percen
             'reason': reason, 'overflow': overflow, 'alt': img.get('alt')}
 
 
-def _caption_markup(body, img, parents):
-    """The body's non-image children, serialised, so a caption keeps its own markup.
+def _caption_markup(body, img):
+    """Everything on the page but the image, serialised, so a caption keeps its own markup.
+
+    -> ``(markup, ids)`` with the ids that are part of the markup, or ``('', [])`` if the caption
+    holds something that cannot be moved to another page as it is, like a formula.
 
     Namespaces are stripped from the copy before serialising: ElementTree would otherwise emit
     ``<html:h1>`` with the prefix declared on an ancestor that is not being copied, and the page
     would not be well-formed. The template's root declares XHTML as the default namespace, so
-    bare tags inherit it.
-
-    Falls back to the plain text if anything goes wrong, which still beats discarding it.
+    bare tags inherit it, and ``epub:``, so that prefix can stay on the attributes.
     """
-    holder = img
-    while holder in parents and parents[holder] is not body:
-        holder = parents[holder]
+    rest = copy.deepcopy(body)
+    parents = {c: p for p in rest.iter() for c in p}
+    # the image, and then every box that was only there to hold it
+    el = list(rest.iter())[list(body.iter()).index(img)]
+    while el is not rest:
+        box, at = parents[el], list(parents[el]).index(el)
+        if at:
+            box[at - 1].tail = (box[at - 1].tail or '') + (el.tail or '')
+        else:
+            box.text = (box.text or '') + (el.tail or '')
+        box.remove(el)
+        if len(box) or (box.text or '').strip():
+            break
+        el = box
 
-    parts = []
-    for child in list(body):
-        if child is holder:
-            continue
-        try:
-            clone = copy.deepcopy(child)
-            for node in clone.iter():
-                if isinstance(node.tag, str) and '}' in node.tag:
-                    node.tag = node.tag.split('}', 1)[1]
-                for key in [k for k in node.attrib if '}' in k]:
-                    node.attrib[key.split('}', 1)[1]] = node.attrib.pop(key)
-            raw = ET.tostring(clone, encoding='unicode')
-        except Exception:                                      # noqa: BLE001 - keep the words
-            raw = _xml_escape(''.join(child.itertext()))
-        if raw.strip():
-            parts.append(raw.strip())
-    if not parts:
-        text = ''.join(body.itertext()).strip()
-        return '<p>%s</p>' % _xml_escape(text) if text else ''
-    return '\n'.join(parts)
+    ids = []
+    for node in rest.iter():
+        if node.tag.startswith('{') and not node.tag.startswith(XH):
+            return '', []
+        node.tag = node.tag.split('}')[-1]
+        for key in [k for k in node.attrib if k.startswith('{')]:
+            namespace, name = key[1:].split('}')
+            value = node.attrib.pop(key)
+            if namespace in ATTRIBUTE_PREFIXES:
+                node.set('%s:%s' % (ATTRIBUTE_PREFIXES[namespace], name), value)
+        ids += [i for i in (node.get('id'), node.get('name') if node.tag == 'a' else None) if i]
+    return (_xml_escape(rest.text or '')
+            + ''.join(ET.tostring(child, encoding='unicode') for child in rest)).strip(), ids
 
 
 #: Category and reason for a page whose size is set by the publisher.
@@ -895,7 +904,7 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
     lang = next((el.get(name) for el in (body, root) for name in (XML_LANG, 'lang')
                  if el.get(name)), None)
 
-    def rewrite(category, measured, reason, caption=None):
+    def rewrite(category, measured, reason, caption=None, caption_ids=()):
         first = measured[0]
         lost = _lost_by_rebuilding(entry, names, root, body, imgs, parents)
         if lost:
@@ -904,7 +913,8 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
                         images=measured, caption=caption,
                         src=first['src'], img_entry=first['img_entry'], dims=first['dims'],
                         overflow=[o for m in measured for o in m['overflow']],
-                        body_id=body_id, anchor_ids=anchor_ids, alt=first['alt'], title=title,
+                        body_id=body_id, anchor_ids=[a for a in anchor_ids if a not in caption_ids],
+                        alt=first['alt'], title=title,
                         lang=lang)
 
     body_text = ''.join(body.itertext()).strip()
@@ -921,11 +931,12 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
             return _skip(entry, m['skip'][0], m['skip'][1], m['skip'][2])
         if not m['full_page']:
             return _skip(entry, 'too-narrow', m['reason'], m['dims'])
-        caption = _caption_markup(body, imgs[0], parents)
+        caption, caption_ids = _caption_markup(body, imgs[0])
         if not caption:
             return _skip(entry, 'captioned-candidate', 'caption could not be preserved')
         return rewrite('captioned-image', [m],
-                       '%s, caption kept (%d chars)' % (m['reason'], len(body_text)), caption)
+                       '%s, caption kept (%d chars)' % (m['reason'], len(body_text)), caption,
+                       caption_ids)
 
     if len(imgs) != 1:
         if not allow_multi:

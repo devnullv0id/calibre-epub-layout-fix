@@ -539,6 +539,26 @@ build("namedanchor.epub", {
                                ("img", "map.png", "image/png")], ["p1", "p2"]),
 })
 
+# ---- 21. captions in the same box as the image ----
+# Words above the box and below the image inside it, a caption that is not in an element of its own,
+# and ids on both sides, all of which something links to.
+build("captionbox.epub", {
+    "style.css": CSS,
+    "map.png": png(1200, 1800),
+    "p1.xhtml": epub_page('<h1 id="head">Plate IV</h1>\n<div id="box">%s\n'
+                          '<p id="legend" xml:lang="la" epub:type="caption">Terra <a '
+                          'href="p2.xhtml">nova</a></p></div>'
+                          % plate.replace('<img', '<img id="map"')),
+    "p2.xhtml": page('<p>Fig. 1 %s The north.</p>' % plate),
+    "p3.xhtml": page('<p>%s</p>' % ' '.join('<a href="p1.xhtml#%s">%s</a>' % (i, i)
+                                           for i in ("head", "box", "map", "legend"))),
+    "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("p2", "p2.xhtml", "application/xhtml+xml"),
+                               ("p3", "p3.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["p1", "p2", "p3"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)
