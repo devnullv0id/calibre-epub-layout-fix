@@ -353,8 +353,10 @@ def _worth_keeping(result, ctx):
 
 
 def _log_for(opts):
-    from calibre.utils.logging import ERROR, INFO, Log
-    return Log(level=INFO if opts.verbose > 1 else ERROR)
+    from calibre.utils.logging import ERROR, INFO, ANSIStream, Log
+    log = Log(level=INFO if opts.verbose > 1 else ERROR)
+    log.outputs = [ANSIStream(sys.stderr)]                     # stdout is for --json alone
+    return log
 
 
 class _Notifier(object):

@@ -576,6 +576,17 @@ def check_robustness(tmp):
           'the summary counts all three: %s'
           % [l for l in out.splitlines() if 'book(s)' in l])
 
+    # calibre has something to say about such a book, but stdout is for the document
+    from calibre_plugins.epub_layout_fix import cli
+    real, sys.stdout = sys.stdout, io.StringIO()
+    try:
+        cli.main(['--json', '--beautify', bad], out=io.StringIO())
+        text = sys.stdout.getvalue()
+    finally:
+        sys.stdout = real
+    check('rough', text.startswith('{') and json.loads(text)['failed'] == 1,
+          '--json writes nothing else to stdout: %r' % text[:80])
+
     # A destination claimed twice would silently lose the first result. Both copies are fresh:
     # good_a has already been repaired by the run above, and a book with nothing left to fix is
     # not written at all, so it would never claim a destination to collide with.
