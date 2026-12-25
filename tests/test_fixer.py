@@ -368,6 +368,14 @@ def test_covers(workdir):
         check(name, res.cover_fixed, 'a repaired cover counts without dark bands too: %s'
               % res.summary())
 
+    # one stretched, one that would be rebuilt like any other image page
+    for name, cover in (('cover', 'c0.xhtml'), ('entities', 'cover.xhtml')):
+        res, z = fixed(workdir, name, fix_covers=False)
+        check(name, z.read(cover) == original(workdir, name, cover),
+              'with cover repair off the cover is left as it is: %s' % res.details)
+        check(name, res.image_pages == 1 and not res.svg_repaired and not res.cover_fixed,
+              'and only the other page is repaired: %s' % res.summary())
+
     res, z = fixed(workdir, 'textcover')
     check('textcover', not res.changed and z.read('front.xhtml')
           == original(workdir, 'textcover', 'front.xhtml'),

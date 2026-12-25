@@ -1558,7 +1558,8 @@ def _plan(zf, names, settings, result):
         opf_text = None
     opf_dirty = False
 
-    cover_name = find_cover_page(zf, names, opf_name) if settings['fix_covers'] else None
+    # looked for even if covers are not to be repaired, since it is not a page like the others then
+    cover_name = find_cover_page(zf, names, opf_name)
 
     if settings['fix_images']:
         for entry in content_documents(zf, names, opf_name):
@@ -1606,8 +1607,9 @@ def _plan(zf, names, settings, result):
                 opf_dirty = opf_dirty or changed
 
     # ---- cover ----
-    if cover_name and _fix_cover(zf, cover_name, names, settings, result, replacements):
-        if opf_text:
+    if cover_name and settings['fix_covers']:
+        rebuilt = _fix_cover(zf, cover_name, names, settings, result, replacements)
+        if rebuilt and opf_text:
             opf_text, changed = _mark_svg_page(opf_text, opf_name, cover_name)
             opf_dirty = opf_dirty or changed
 

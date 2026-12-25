@@ -324,6 +324,8 @@ def run_matrix(book, workdir):
             check('setting', not added_cover,
                   '%s/%s: the cover is left alone (%s)' % (name, label, sorted(added_cover)[:3]))
             check('setting', not res.cover_fixed, '%s/%s: cover_fixed stays false' % (name, label))
+            check('setting', not [e for e in res.ledger if e['page'] == cover],
+                  '%s/%s: no repair of any kind touches the cover' % (name, label))
         if overrides.get('dark_cover') is False and cover:
             # Only the plugin's own delimited block is its business. Searching the whole page
             # reported a book carrying "svg { background-color: #000000 }" from the PowerShell
