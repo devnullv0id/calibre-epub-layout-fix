@@ -548,7 +548,7 @@ def content_documents(zf, names, opf_name):
                 href = re.search(r'href\s*=\s*"([^"]+)"', item)
                 if not href:
                     continue
-                entry = resolve_path(opf_name, href.group(1))
+                entry = resolve_path(opf_name, html.unescape(href.group(1)))
                 if entry and entry in names and entry not in found:
                     found.append(entry)
     for n in names:
@@ -602,7 +602,7 @@ def _declared_cover(zf, names, opf_name):
                     continue
                 href = re.search(r'href\s*=\s*"([^"]+)"', item)
                 if href:
-                    e = resolve_path(opf_name, href.group(1))
+                    e = resolve_path(opf_name, html.unescape(href.group(1)))
                     if e and e in names:
                         return e
             for el in find_elements(opf):
@@ -1227,7 +1227,7 @@ def add_opf_svg_property(opf_text, href):
         hm = re.search(r'href\s*=\s*"([^"]*)"', item)
         if not hm:
             continue
-        if re.sub(r'^\./', '', unquote(hm.group(1))) != wanted:
+        if re.sub(r'^\./', '', unquote(html.unescape(hm.group(1)))) != wanted:
             continue
         pm = re.search(r'properties\s*=\s*"([^"]*)"', item)
         if pm:
@@ -1442,7 +1442,7 @@ def nav_documents(zf, names, opf_name):
                 continue
             href = re.search(r'href\s*=\s*"([^"]+)"', item)
             if href:
-                e = resolve_path(opf_name, href.group(1))
+                e = resolve_path(opf_name, html.unescape(href.group(1)))
                 if e and e in names and e not in found:
                     found.append(e)
     if not found:

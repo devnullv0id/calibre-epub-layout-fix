@@ -232,6 +232,10 @@ def test_links(workdir):
           'an umlaut composed another way is not dead')
     check('linknames', 'gone.xhtml' not in t and 'the rest' in t,
           'the link that goes nowhere is removed, its text stays')
+    items = {i.get('href'): i.get('properties') for i in
+             ET.fromstring(page(z, 'content.opf')).iter('{http://www.idpf.org/2007/opf}item')}
+    check('linknames', items['Map%20&%20Key.xhtml'] == 'svg',
+          'a rebuilt page with & in its name is marked in the manifest: %s' % items)
 
     # ---- a dead link takes nothing with it but the link ----
     _res, z = fixed(workdir, 'notes')

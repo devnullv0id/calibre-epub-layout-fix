@@ -322,12 +322,16 @@ build("linknames.epub", {
                      'and <a href="gone.xhtml">the rest</a>.</p>'),
     "Q&A.xhtml": page('<p>Questions</p>'),
     "chapter2.xhtml": page('<p id="s1">Chapter two</p>'),
+    "Map & Key.xhtml": page('<div><img src="map.png" class="imgfull" alt=""/></div>'),
+    "map.png": png(1200, 1800),
     "\u00dcbersicht.xhtml": page('<p>Overview</p>'),
     "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
                                ("p2", "Q&amp;A.xhtml", "application/xhtml+xml"),
                                ("p3", "chapter2.xhtml", "application/xhtml+xml"),
                                ("p4", "\u00dcbersicht.xhtml", "application/xhtml+xml"),
-                               ("css", "style.css", "text/css")], ["p1", "p2", "p3", "p4"]),
+                               ("p5", "Map%20&amp;%20Key.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["p1", "p2", "p3", "p4", "p5"]),
 })
 
 # ---- 13. dead links that carry an epub:type without being landmarks ----
