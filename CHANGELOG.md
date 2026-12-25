@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the real original, so *Restore original* restored an already-processed book.
 - The report's CSV export wrote book text straight out, so a title beginning `=`, `+`, `-` or `@`
   became a formula when the file was opened in a spreadsheet.
+- **A dead footnote link could delete the text around it.** Any dead link with an `epub:type` was
+  taken for a landmark, and everything from the previous `<li` to the next `</li>` went with it,
+  whole paragraphs included. Only entries of the landmarks list are removed now, and only if no
+  working link is inside them; every other dead link leaves its text behind.
 - Working links were removed as dead when the file name contained `&`, which a link has to spell
   `&amp;`, or when link and file name differed only in case or in how an accent is composed. Links
   are now decoded before the file is looked up, and such a difference no longer counts as missing.

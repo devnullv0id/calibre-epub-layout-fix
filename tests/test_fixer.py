@@ -210,6 +210,24 @@ def test_links(workdir):
     check('linknames', 'gone.xhtml' not in t and 'the rest' in t,
           'the link that goes nowhere is removed, its text stays')
 
+    # ---- a dead link takes nothing with it but the link ----
+    _res, z = fixed(workdir, 'notes')
+    t = page(z, 'p1.xhtml')
+    for words in ('First list', 'Before the note', 'and after it.', 'Second list'):
+        check('notes', words in t, 'text around a dead note link stays: %r' % words)
+    check('notes', 'notes.xhtml' not in t, 'the dead note link is gone')
+    t = page(z, 'p2.xhtml')
+    for words in ('The note itself.', 'Another note.'):
+        check('notes', words in t, 'the note survives its dead back link: %r' % words)
+    check('notes', 'gone.xhtml' not in t, 'the dead back link is gone')
+
+    t, dropped = fixer.repair_nav_links(
+        '<nav epub:type="landmarks"><ol><li><a epub:type="cover" href="gone.xhtml">Cover</a>'
+        '<ol><li><a epub:type="bodymatter" href="p1.xhtml">Start</a></li></ol></li></ol></nav>',
+        'nav.xhtml', ['nav.xhtml', 'p1.xhtml'])
+    check('landmarks', dropped == ['gone.xhtml'] and 'href="p1.xhtml">Start</a>' in t,
+          'a dead landmark leaves the entries below it alone: %s' % t)
+
 
 # ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.

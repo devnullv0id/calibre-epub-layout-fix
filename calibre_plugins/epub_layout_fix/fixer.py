@@ -321,6 +321,63 @@ def is_nonzero(value):
 
 
 # --------------------------------------------------------------------------------------
+# Markup - found in the text itself, so that an edit leaves the rest of the page as it was
+# --------------------------------------------------------------------------------------
+
+#: One tag. Comments, CDATA sections and processing instructions are matched whole, so nothing
+#: inside them is taken for one.
+_MARKUP_RE = re.compile(
+    r'<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>'
+    r'|<(/?)([a-z_][\w:.-]*)((?:[^<>"\']|"[^"]*"|\'[^\']*\')*)>', re.I | re.S)
+_ATTRIBUTE_RE = re.compile(r'([\w:.-]+)\s*=\s*("[^"]*"|\'[^\']*\')')
+
+
+class Element(object):
+    """One element, and where it sits in the text it was found in.
+
+    ``text[start:inner]`` is the start tag, ``text[inner:close]`` what it holds and
+    ``text[close:end]`` the end tag. An element that is never closed holds nothing.
+    """
+
+    def __init__(self, tag, attributes, start, inner, parent):
+        self.tag = tag
+        self.attributes = attributes
+        self.start, self.inner = start, inner
+        self.close = self.end = inner
+        self.parent = parent
+
+    def around(self, tag):
+        """The nearest element of that name with this one inside it, or ``None``."""
+        el = self.parent
+        while el is not None and el.tag != tag:
+            el = el.parent
+        return el
+
+
+def find_elements(text):
+    """Every element of a page in document order, names without their prefix, values decoded."""
+    found, unclosed = [], []
+    for m in _MARKUP_RE.finditer(text):
+        if m.group(2) is None:                                 # a comment, not a tag
+            continue
+        tag = m.group(2).split(':')[-1].lower()
+        if m.group(1):
+            for i in reversed(range(len(unclosed))):
+                if unclosed[i].tag == tag:
+                    unclosed[i].close, unclosed[i].end = m.span()
+                    del unclosed[i:]
+                    break
+            continue
+        attributes = {name.lower(): html.unescape(value[1:-1])
+                      for name, value in _ATTRIBUTE_RE.findall(m.group(3))}
+        el = Element(tag, attributes, m.start(), m.end(), unclosed[-1] if unclosed else None)
+        found.append(el)
+        if not m.group(3).endswith('/'):
+            unclosed.append(el)
+    return found
+
+
+# --------------------------------------------------------------------------------------
 # Archive helpers
 # --------------------------------------------------------------------------------------
 
@@ -350,11 +407,12 @@ def _same_name(name):
 def is_missing(base_entry, href, names):
     """Whether a link in ``base_entry`` points at a file the book does not contain.
 
-    ``href`` is the attribute as it stands in the page, so ``&amp;`` still has to be read as ``&``.
     A file whose name only differs in case or Unicode form counts as present: many readers open
     it, and a link that may work is not ours to remove.
     """
-    target = resolve_path(base_entry, html.unescape(href))
+    if re.match(r'^[a-z][a-z0-9+.-]*:', href, re.I):           # http:, mailto: and so on
+        return False
+    target = resolve_path(base_entry, href)
     if not target or target in names:
         return False
     return _same_name(target) not in {_same_name(n) for n in names}
@@ -1172,6 +1230,21 @@ def nav_documents(zf, names, opf_name):
     return found
 
 
+def _landmark_entry(link, working):
+    """The ``<li>`` that exists only for this dead landmark, or ``None`` for any other link.
+
+    ``working`` are the page's links that do lead somewhere; an entry holding one of them stays.
+    """
+    nav, item = link.around('nav'), link.around('li')
+    if nav is None or 'landmarks' not in nav.attributes.get('epub:type', '').split():
+        return None
+    if item is None or item.start < nav.start or item.end < link.end:
+        return None
+    if any(item.start < el.start < item.end for el in working):
+        return None
+    return item
+
+
 def repair_nav_links(text, entry, names):
     """Neutralise references whose target is not in the archive.
 
@@ -1185,65 +1258,34 @@ def repair_nav_links(text, entry, names):
     same defect wearing different clothes - calibre leaves those behind too - and is simply
     removed, since a reader cannot load it either way.
     """
-    dropped = []
+    dead, working = [], []
+    for el in find_elements(text):
+        if el.tag in ('a', 'link') and el.attributes.get('href'):
+            (dead if is_missing(entry, el.attributes['href'], names) else working).append(el)
 
-    def external(href):
-        return href.startswith('#') or bool(re.match(r'^[a-z][a-z0-9+.-]*:', href, re.I))
-
-    # ---- dead <link> elements ----
-    def drop_link(m):
-        href = re.search(r'href\s*=\s*"([^"]*)"', m.group(0))
-        if (not href or external(href.group(1))
-                or not is_missing(entry, href.group(1), names)):
-            return m.group(0)
-        dropped.append(href.group(1))
-        return ''
-
-    text = re.sub(r'\n?[ \t]*<link\b[^>]*/?>', drop_link, text, flags=re.I)
-
-    # ---- dead <a href> links ----
-    out, pos, changed = [], 0, bool(dropped)
-    for m in re.finditer(r'<a\b[^>]*?href\s*=\s*"([^"]+)"[^>]*>', text, re.I):
-        href = m.group(1)
-        if external(href) or not is_missing(entry, href, names):
+    edits = []
+    for el in dead:
+        gone = el if el.tag == 'link' else _landmark_entry(el, working)
+        if gone is None:
+            edits.append((el.start, el.inner, '<span>'))
+            edits.append((el.close, el.end, '</span>'))
             continue
+        start = gone.start
+        while start > 0 and text[start - 1] in ' \t':           # take the indent with it
+            start -= 1
+        if start > 0 and text[start - 1] == '\n':
+            start -= 1
+        edits.append((start, gone.end, ''))
 
-        close = text.find('</a>', m.end())
-        if close < 0:
+    out, pos = [], 0
+    for start, end, new in sorted(edits):
+        if start < pos:                                        # went with what it was inside of
             continue
-        # landmarks entries are meaningless without a destination - drop the list item whole
-        li_open = text.rfind('<li', 0, m.start())
-        li_close = text.find('</li>', close)
-        is_landmark = 'epub:type' in m.group(0)
-        if is_landmark and li_open >= 0 and li_close >= 0:
-            start, end = li_open, li_close + len('</li>')
-            while start > 0 and text[start - 1] in ' \t':       # take the indent with it
-                start -= 1
-            if start > 0 and text[start - 1] == '\n':
-                start -= 1
-        else:
-            start, end = None, None
-
-        if start is None:
-            out.append(text[pos:m.start()])
-            out.append('<span>')
-            out.append(text[m.end():close])
-            out.append('</span>')
-            pos = close + len('</a>')
-        else:
-            if start < pos:                                    # overlapping match, leave it alone
-                continue
-            out.append(text[pos:start])
-            pos = end
-        dropped.append(href)
-        changed = True
-
-    if not changed:
-        return text, []
-    if not out:
-        return text, dropped                                   # only <link> elements were dropped
+        out.append(text[pos:start])
+        out.append(new)
+        pos = end
     out.append(text[pos:])
-    return ''.join(out), dropped
+    return ''.join(out), [el.attributes['href'] for el in dead]
 
 
 def _repair_navigation(zf, names, opf_name, result, replacements):
