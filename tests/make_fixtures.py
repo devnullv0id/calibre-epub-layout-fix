@@ -699,6 +699,52 @@ sizes = {
     "small-first-important.xhtml": sized('img { width: 30% !important; width: 90%; }'),
     "full-typo.xhtml": sized('img { width: 90%; width: 1..5%; }'),
     "full-no-unit.xhtml": sized('img { width: 90%; } div img { width: 300; }'),
+    # what the image itself says
+    "small-pixels.xhtml": sized('img { width: 600px; }'),
+    "full-pixels.xhtml": sized('img { width: 900px; }'),
+    **{"full-%s.xhtml" % width: sized('img { width: %s; }' % width)
+       for width in ("650pt", "55pc", "23cm", "230mm", "55em", "55rem", "110ch", "85vw")},
+    "small-max-width.xhtml": sized('img { max-width: 30%; }'),
+    "small-max-pixels.xhtml": sized('img { width: 100%; max-width: 300px; }'),
+    "small-height.xhtml": sized('img { height: 3em; }'),
+    "small-max-height.xhtml": sized('img { max-height: 3em; }'),
+    "small-page-height.xhtml": sized('img { height: 20vh; }'),
+    "full-page-height.xhtml": sized('img { height: 85vh; }'),
+    "small-page-width.xhtml": sized('img { width: 30vw; }'),
+    "small-hidden.xhtml": sized('img { display: none; }'),
+    # the attributes count as well, unless a rule says something else
+    "small-attributes.xhtml": sized('', IMAGE.replace('<img', '<img width="200" height="300"')),
+    "small-attribute-percent.xhtml": sized('', IMAGE.replace('<img', '<img width="30%"')),
+    "small-attribute-height.xhtml": sized('', IMAGE.replace('<img', '<img height="200"')),
+    "full-attributes-overruled.xhtml": sized('img { width: 100%; height: auto; }', IMAGE.replace(
+        '<img', '<img width="200" height="300"')),
+    "full-attributes-auto.xhtml": sized('img { width: auto; height: auto; }', IMAGE.replace(
+        '<img', '<img width="200" height="300"')),
+    # what the boxes around it leave
+    "small-box-em.xhtml": sized('div { width: 5em; } img { width: 100%; }'),
+    "small-box-max.xhtml": sized('div { max-width: 40%; } img { width: 100%; }'),
+    "small-box-margins.xhtml": sized('div { margin: 1em 35%; } img { width: 100%; }'),
+    "small-box-padding.xhtml": sized('div { padding: 0 35%; } img { width: 100%; }'),
+    "small-box-border.xhtml": sized('div { box-sizing: border-box; width: 100%; padding: 0 35%; }\n'
+                                    'img { width: 100%; }'),
+    "small-box-border-max.xhtml": sized(
+        'div { box-sizing: border-box; max-width: 90%; padding: 0 8%; } img { width: 100%; }'),
+    "small-box-height.xhtml": sized('div { height: 3em; } img { height: 100%; }'),
+    # 84 % of the page height, but only because of its shape: the box is what limits it
+    "small-box-high.xhtml": sized('div { width: 75%; } img { max-width: 100%; max-height: 100%; }'),
+    "small-boxes.xhtml": sized('.outer { width: 60%; } .inner { margin: 0 15%; } img { width: 100%; }',
+                               '<div class="outer"><div class="inner">%s</div></div>' % IMAGE),
+    "small-margin-later.xhtml": sized(
+        'div { margin: 0; margin-left: 35%; margin-right: 35%; } img { width: 100%; }'),
+    "full-margin-gone.xhtml": sized(
+        'div { margin-left: 35%; margin-right: 35%; margin: 0; } img { width: 100%; }'),
+    "full-box-margins.xhtml": sized('div { margin: 0 5%; } img { width: 100%; }'),
+    # as wide as the column, which is what the margins of the page leave
+    "full-column.xhtml": sized('html, body.full { width: auto; margin: 0 12%; } img { width: 100%; }'),
+    "full-no-box.xhtml": sized('span { width: 30%; } img { width: 100%; }',
+                               '<div><span><img src="map.png" alt=""/></span></div>'),
+    "small-made-a-box.xhtml": sized('span { display: block; width: 30%; } img { width: 100%; }',
+                                    '<div><span><img src="map.png" alt=""/></span></div>'),
 }
 build("sizes.epub", dict(sheets, **sizes, **{
     "map.png": png(1200, 1800),

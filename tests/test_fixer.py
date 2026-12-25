@@ -342,6 +342,12 @@ def test_covers(workdir):
     check('guidecover', '<h1 class="toc-only">Cover</h1>' in t,
           'a heading nobody sees neither prevents that nor gets lost')
 
+    res, z = fixed(workdir, 'guidecover', [
+        ('front.xhtml', b'<h1 class="toc-only">Cover</h1>\n', b''),
+        ('front.xhtml', b'<img', b'<img width="200" height="300"')])
+    check('guidecover', '<svg' in page(z, 'front.xhtml'),
+          'a cover is rebuilt however small the page shows it: %s' % res.summary())
+
     res, z = fixed(workdir, 'textcover')
     check('textcover', not res.changed and z.read('front.xhtml')
           == original(workdir, 'textcover', 'front.xhtml'),
@@ -549,6 +555,11 @@ def test_sizes(workdir):
         elif name.startswith('small-'):
             check('sizes', z.read(name) == original(workdir, 'sizes', name),
                   '%s is left as it is: %s' % (name, why.get(name)))
+
+    res, z = fixed(workdir, 'sizes', min_width_percent=0.0)
+    left = [n for n in z.namelist() if n.startswith(('full-', 'small-')) and '<svg' not in page(z, n)]
+    check('sizes', left == ['small-hidden.xhtml'],
+          'from 0%% on no image is too small, only one that is hidden stays: %s' % left)
 
 
 # ----------------------------------------------------------------------------------

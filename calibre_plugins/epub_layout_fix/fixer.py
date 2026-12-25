@@ -159,12 +159,16 @@ def image_size(data):
 #: The page everything is worked out for, in CSS pixels. Its shape is that of most readers.
 PAGE_WIDTH, PAGE_HEIGHT = 1000, 1333
 
+#: From how many pixels on an image counts as full-page if its size does not depend on the page
+FULL_PAGE_PIXELS = 800
+
 #: Pixels per unit, for the units that do not depend on the page. Text is 16 pixels high.
 UNITS = {'px': 1, 'pt': 96 / 72, 'pc': 16, 'in': 96, 'cm': 96 / 2.54, 'mm': 9.6 / 2.54,
          'em': 16, 'rem': 16, 'ex': 8, 'ch': 8}
 
-#: The units that do depend on it, as a share of the page or of what is around an element
-RELATIVE_UNITS = frozenset({'%', 'vw', 'vh', 'vmin', 'vmax'})
+#: The same for those that do
+PAGE_UNITS = {'vw': PAGE_WIDTH / 100, 'vh': PAGE_HEIGHT / 100,
+              'vmin': PAGE_WIDTH / 100, 'vmax': PAGE_HEIGHT / 100}
 
 _LENGTH_RE = re.compile(r'([+-]?(?:\d+(?:\.\d+)?|\.\d+))(%|[a-z]*)$')
 
@@ -243,11 +247,27 @@ def _flatten_at_rules(css):
     return ''.join(out)
 
 
+def _length(value, whole):
+    """A size as ``(pixels, fixed)``, or ``None`` if there is none, as with ``auto``.
+
+    ``whole`` is what a percentage is a share of, in the same form. A size is ``fixed`` if it stays
+    the same however large the page is.
+    """
+    m = _LENGTH_RE.match(value or '')
+    if not m:
+        return None
+    number, unit = float(m.group(1)), m.group(2)
+    if unit == '%':
+        return whole[0] * number / 100, whole[1]
+    if unit in PAGE_UNITS:
+        return number * PAGE_UNITS[unit], False
+    pixels = _pixels(value)
+    return None if pixels is None else (pixels, True)
+
+
 def _is_size(value):
     """Whether a browser accepts this as a size: it skips what it cannot read, like ``1..5%``."""
-    m = _LENGTH_RE.match(value)
-    return (value in SIZE_WORDS or _pixels(value) is not None
-            or bool(m) and m.group(2) in RELATIVE_UNITS)
+    return value in SIZE_WORDS or _length(value, (0, True)) is not None
 
 
 def _declarations(text):
@@ -267,6 +287,7 @@ def _declarations(text):
         if prop in SIZE_PROPS and '(' not in val and not all(map(_is_size, val.split())):
             continue
         if val and (important or not decls.get(prop, ('', False))[1]):
+            decls.pop(prop, None)                              # to the end, for the shorthands
             decls[prop] = (val, important)
     return decls
 
@@ -291,12 +312,12 @@ def parse_css(css):
 
 
 def expand_box_shorthand(decls):
-    """Expand ``margin``/``padding`` shorthands into their left/right longhands."""
-    out = dict(decls)
-    for side in ('margin', 'padding'):
-        if side not in decls:
+    """The declarations of a rule in their order, with ``margin``/``padding`` shorthands expanded
+    into their left/right longhands."""
+    for prop, (value, important) in decls.items():
+        if prop not in ('margin', 'padding'):
+            yield prop, (value, important)
             continue
-        value, important = decls[side]
         tok = value.split()
         if len(tok) == 1:
             left = right = tok[0]
@@ -304,9 +325,8 @@ def expand_box_shorthand(decls):
             left = right = tok[1]
         else:
             right, left = tok[1], tok[3]
-        out[side + '-left'] = (left, important)
-        out[side + '-right'] = (right, important)
-    return out
+        yield prop + '-left', (left, important)
+        yield prop + '-right', (right, important)
 
 
 def specificity(selector):
@@ -366,7 +386,7 @@ def computed_styles(chain, rules):
         # an inline style attribute comes last, but what a stylesheet calls important stands
         acc = {}
         for decls in [t[2] for t in matching] + [chain[idx]['inline']]:
-            for prop, (val, important) in expand_box_shorthand(decls).items():
+            for prop, (val, important) in expand_box_shorthand(decls):
                 if prop not in TRACKED_PROPS:
                     continue
                 if prop in acc and acc[prop][1] and not important:
@@ -806,6 +826,67 @@ def shows_text(zf, entry, names):
     return False
 
 
+#: Elements that are part of a line of text: a width has no effect on them
+INLINE_TAGS = frozenset({'a', 'abbr', 'b', 'big', 'cite', 'code', 'del', 'dfn', 'em', 'font', 'i',
+                         'ins', 'kbd', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong',
+                         'sub', 'sup', 'tt', 'u', 'var'})
+
+
+def _size_attribute(img, name):
+    """What ``width="200"`` or ``height="50%"`` on an image would be as CSS."""
+    m = re.match(r'\s*(\d+(?:\.\d+)?)(%?)', img.get(name) or '')
+    return m and m.group(1) + (m.group(2) or 'px')
+
+
+def _least(*sizes):
+    return min(size for size in sizes if size)
+
+
+def _inside_box(node, style, room, tall, is_body):
+    """The width and the height a box has for what is in it, both as :func:`_length` has them."""
+    if style.get('display', 'inline' if node['tag'] in INLINE_TAGS else 'block') == 'inline':
+        return room, tall
+    margin, padding = [sum((_length(style.get('%s-%s' % (kind, side)), room) or (0,))[0]
+                           for side in ('left', 'right')) for kind in ('margin', 'padding')]
+    width, most = [_length(style.get(prop), room) for prop in ('width', 'max-width')]
+    if style.get('box-sizing') == 'border-box':                # the padding is part of both
+        width, most = [size and (size[0] - padding, size[1]) for size in (width, most)]
+    if not width:
+        # widths are relative to the column, and the margins of the body are what makes it one
+        width = room[0] - (0 if is_body else margin + padding), room[1]
+    width, fixed = _least(width, most)
+    height = _length(style.get('height'), tall) or tall
+    return (max(width, 0), fixed), _least(height, _length(style.get('max-height'), tall))
+
+
+def _image_width(style, img, dims, room, tall):
+    """How wide an image is in the room it has, and what decides that: its ``width``, its
+    ``height`` or the ``file``."""
+    width = _length(style.get('width', _size_attribute(img, 'width')), room)
+    height = _length(style.get('height', _size_attribute(img, 'height')), tall)
+    highest = _length(style.get('max-height'), tall)
+    if width:
+        decides = 'width'
+    elif height or highest and highest[0] < dims[1]:
+        decides = 'height'
+        height, fixed = _least(height or highest, highest)
+        width = height * dims[0] / dims[1], fixed
+    else:
+        decides = 'file'
+        width = dims[0], True
+    shown = _least(width, _length(style.get('max-width'), room), room)
+    if decides == 'height' and shown != width:                 # it would be higher if there was room
+        decides = 'width'
+    return shown, decides
+
+
+def _step(node, size, room):
+    """What a box or the image makes of the room it has, for the report: ``div=30%``."""
+    if size[1] and not room[1]:
+        return '%s=%gpx' % (node['tag'], round(size[0], 2))
+    return '%s=%g%%' % (node['tag'], round(100 * size[0] / (room[0] or 1), 2))
+
+
 def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percent):
     """Resolve the cascade for one image and decide whether it is displayed full-page.
 
@@ -829,43 +910,39 @@ def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percen
 
     chain = _style_chain(img, body, parents)
     comp = computed_styles(chain, rules)
-    istyle = comp[-1]
-    width = istyle.get('width')
-    height = istyle.get('height')
+    if any(style.get('display') == 'none' for style in comp):
+        return {'skip': ('too-narrow', 'the image is not displayed', dims)}
 
-    # Percentage widths compound down the chain: a body at 39.961% holding an img at 100%
+    # Every box takes its share of the one around it: a body at 39.961% holding an img at 100%
     # displays the image at ~40% of the column, not 100%. Testing only the img's own width
     # would misread deliberate ornaments as full-page images.
-    effective = 1.0
-    chain_parts = []
-    for node, style in zip(chain, comp):
-        w = style.get('width')
-        if w and re.match(r'^[\d.]+%$', w):
-            effective *= float(w[:-1]) / 100.0
-            chain_parts.append('%s=%s' % (node['tag'], w))
-    eff_pct = round(effective * 100, 2)
-    chain_desc = (' [' + ' x '.join(chain_parts) + ']') if chain_parts else ''
+    room, tall, steps = (PAGE_WIDTH, False), (PAGE_HEIGHT, False), []
+    for node, style in zip(chain[:-1], comp):
+        inside, tall = _inside_box(node, style, room, tall, node is chain[0])
+        if inside != room:
+            steps.append(_step(node, inside, room))
+        room = inside
+    shown, decides = _image_width(comp[-1], img, dims, room, tall)
+    if steps and shown != room:
+        steps.append(_step(chain[-1], shown, room))
 
-    if width and re.match(r'^[\d.]+%$', width):
-        full_page = eff_pct >= min_width_percent
-        reason = 'effective width %s%%%s' % (eff_pct, chain_desc)
-    elif not width or width == 'auto':
-        if height and re.match(r'^[\d.]+%$', height) and float(height[:-1]) >= min_width_percent:
-            full_page = eff_pct >= min_width_percent
-            reason = ('height %s fit-to-height, effective width %s%%%s'
-                      % (height, eff_pct, chain_desc))
-        elif dims[0] >= 800 and eff_pct >= min_width_percent:
-            full_page = True
-            reason = 'width auto, intrinsic %dpx, effective %s%%' % (dims[0], eff_pct)
-        else:
-            full_page = False
-            reason = 'width auto, intrinsic %dpx, effective %s%%' % (dims[0], eff_pct)
-    elif re.match(r'^[\d.]+px$', width or ''):
-        full_page = float(width[:-2]) >= 800 and eff_pct >= min_width_percent
-        reason = 'width %s, effective %s%%' % (width, eff_pct)
+    width, fixed = shown
+    share = round(100 * width / PAGE_WIDTH, 2)
+    if fixed:
+        # from 0% on, as for the cover, it does not matter how small the page shows it
+        full_page = max(width, 0 if min_width_percent else dims[0]) >= FULL_PAGE_PIXELS
+        reason = 'effective width %gpx' % round(width, 2)
     else:
-        full_page = False
-        reason = 'width %s, effective %s%%' % (width, eff_pct)
+        full_page = share >= min_width_percent
+        reason = 'effective width %s%%' % share
+    if decides == 'height' and not fixed:
+        high = round(100 * width * dims[1] / dims[0] / PAGE_HEIGHT, 2)
+        full_page = full_page or high >= min_width_percent
+        reason = 'effective height %s%%, width %s%%' % (high, share)
+    elif decides == 'file':
+        reason = 'width auto, intrinsic %dpx%s' % (dims[0], '' if width == dims[0] else ', ' + reason)
+    if steps:
+        reason += ' [%s]' % ' x '.join(steps)
 
     overflow = []
     for node, style in zip(chain, comp):

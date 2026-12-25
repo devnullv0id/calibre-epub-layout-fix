@@ -97,6 +97,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to be the other way round.
 - A mistyped width in the CSS, such as `1..5%`, made the whole book fail. A value that is not a size
   is skipped now, as a browser does it, and the one before it counts.
+- **Small images were blown up to a full page** if their size came from anything but a width in per
+  cent or pixels. A chapter ornament in a box 5em wide was taken for a full-page image, and so was
+  one that is small because of `max-width`, a height, wide margins around it, or its `width` and
+  `height` attributes. All of these count now, and an image that is hidden stays hidden.
+- A full-page image inside a `<span>` was passed over if the CSS gives the `<span>` a width, which has
+  no effect on such an element.
 
 ### Added
 
