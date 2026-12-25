@@ -509,6 +509,22 @@ build("fixedcover.epub", {
     "content.opf": guide("front.xhtml"),
 })
 
+# ---- 19. what a rebuilt page takes over from the head of the old one ----
+# A screen reader picks its voice by the language, and the reader shows the title. The second page
+# states neither, and nothing may be made up for it.
+build("german.epub", {
+    "style.css": CSS,
+    "map.png": png(1200, 1800),
+    "karte.xhtml": page('<div>%s</div>' % plate).replace('xml:lang="en"', 'xml:lang="de"').replace(
+        '<title>p</title>', '<title>\n    Karte &amp; Legende\n  </title>'),
+    "plain.xhtml": page('<div>%s</div>' % plate).replace(' xml:lang="en"', '').replace(
+        '<title>p</title>', '<title/>'),
+    "content.opf": opf("3.0", [("p1", "karte.xhtml", "application/xhtml+xml"),
+                               ("p2", "plain.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["p1", "p2"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

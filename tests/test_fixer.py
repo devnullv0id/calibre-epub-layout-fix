@@ -337,6 +337,17 @@ def test_rebuilt_pages(workdir):
               and [e['category'] for e in res.notable_skips] == [category],
               'the cover is left as it is and reported: %s' % (res.ledger or res.details))
 
+    # ---- language and title are the page's own ----
+    _res, z = fixed(workdir, 'german')
+    for entry, lang, title in (('karte.xhtml', 'de', 'Karte & Legende'),
+                               ('plain.xhtml', None, 'plain')):
+        root = ET.fromstring(page(z, entry))
+        check('german', root.find('.//' + SVG + 'svg') is not None, '%s: rebuilt' % entry)
+        got = root.get('{http://www.w3.org/XML/1998/namespace}lang')
+        check('german', got == lang, '%s: language %r (expected %r)' % (entry, got, lang))
+        got = root.findtext('%shead/%stitle' % (XH, XH))
+        check('german', got == title, '%s: title %r (expected %r)' % (entry, got, title))
+
 
 # ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.

@@ -40,6 +40,7 @@ XLINK_NS = 'http://www.w3.org/1999/xlink'
 XH = '{%s}' % XHTML_NS
 SVG = '{%s}' % SVG_NS
 XLINK = '{%s}' % XLINK_NS
+XML_LANG = '{http://www.w3.org/XML/1998/namespace}lang'
 
 COVER_MARKER = 'epub-layout-fix:cover-bg'
 
@@ -503,6 +504,12 @@ def _body_of(root):
     return root.find('body') if body is None else body
 
 
+def _title_of(root):
+    """The page's title on one line, or ``''``."""
+    title = next((el for el in root.iter() if el.tag in (XH + 'title', 'title')), None)
+    return ' '.join((title.text or '').split()) if title is not None else ''
+
+
 def _is_landmark(link):
     """Whether a link is an entry of the EPUB 3 landmarks list."""
     nav = link.around('nav')
@@ -879,7 +886,9 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
     # the markup wholesale would break those destinations.
     body_id = body.get('id')
     anchor_ids = [el.get('id') for el in body.iter() if el.get('id') and el.get('id') != body_id]
-    title = posixpath.splitext(posixpath.basename(entry))[0]
+    title = _title_of(root) or posixpath.splitext(posixpath.basename(entry))[0]
+    lang = next((el.get(name) for el in (body, root) for name in (XML_LANG, 'lang')
+                 if el.get(name)), None)
 
     def rewrite(category, measured, reason, caption=None):
         first = measured[0]
@@ -890,7 +899,8 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
                         images=measured, caption=caption,
                         src=first['src'], img_entry=first['img_entry'], dims=first['dims'],
                         overflow=[o for m in measured for o in m['overflow']],
-                        body_id=body_id, anchor_ids=anchor_ids, alt=first['alt'], title=title)
+                        body_id=body_id, anchor_ids=anchor_ids, alt=first['alt'], title=title,
+                        lang=lang)
 
     body_text = ''.join(body.itertext()).strip()
     if body_text:
@@ -949,7 +959,7 @@ def _xml_escape(s):
 
 
 SVG_PAGE_TEMPLATE = """<?xml version='1.0' encoding='utf-8'?>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="en">
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"%(lang)s>
   <head>
     <title>%(title)s</title>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
@@ -981,7 +991,7 @@ SVG_TITLE_ID = 'eplf-img-title'
 
 
 def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=True,
-                   caption=None, background=None):
+                   caption=None, background=None, lang=None):
     """A self-contained image document.
 
     ``images`` is a list of ``{src, dims, alt}``. One of them fills the page; several are stacked
@@ -1023,6 +1033,7 @@ def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=
     bg = (' background-color: %s;' % background) if background else ''
     return SVG_PAGE_TEMPLATE % {
         'title': _xml_escape(title), 'body_id': body_attr,
+        'lang': ' xml:lang="%s"' % _xml_escape(lang) if lang else '',
         'blocks': '\n'.join(blocks),
         'caption': ('\n<div class="eplf-caption">%s</div>' % caption) if caption else '',
         'block': block_height, 'caption_h': '%d%%' % CAPTION_SHARE, 'bg': bg,
@@ -1300,7 +1311,7 @@ def _plan(zf, names, settings, result):
             replacements[entry] = build_svg_page(
                 info['title'], info['images'],
                 info.get('body_id'), info.get('anchor_ids') or (),
-                settings['preserve_anchors'], caption=info.get('caption'))
+                settings['preserve_anchors'], caption=info.get('caption'), lang=info['lang'])
             result.image_pages += 1
             kept = len(info.get('anchor_ids') or ()) + (1 if info.get('body_id') else 0)
             extra = ''
@@ -1495,7 +1506,7 @@ def _fix_cover(zf, cover_name, names, settings, result, replacements):
         replacements[cover_name] = build_svg_page(
             info['title'], info['images'],
             info.get('body_id'), info.get('anchor_ids') or (),
-            settings['preserve_anchors'], background=colour)
+            settings['preserve_anchors'], background=colour, lang=info['lang'])
         result.image_pages += 1
         result.cover_fixed = bool(colour)
         result.details.append('fix  %s (cover) [%dx%d] rebuilt as a full-page image'
