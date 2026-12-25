@@ -162,6 +162,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report count the books that were skipped now.
 - *Restore defaults* in the window for converting one book left the pages *Polish* and *Layout fixes*
   as they were. It resets them as well now, and like everything there it only counts with *OK*.
+- The same window offered to fine-tune the table of contents after the conversion, which only
+  calibre's own conversion can do. The option is gone from there.
 - None of the plugin's windows opened with the calibre packages of Linux distributions.
 - The plugin claimed to work with calibre 5.0, but its windows need 6.7. Older versions refuse to
   install it now.

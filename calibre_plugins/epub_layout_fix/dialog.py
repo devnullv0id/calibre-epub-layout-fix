@@ -147,6 +147,11 @@ def make_convert_dialog(gui, db, book_id, preferred_input=None):
             self.groups.setCurrentIndex(self._groups_model.index(0))
             self.show_pane(0)
 
+            # calibre opens its ToC editor for this after its own conversions, not after ours
+            for w in self.widgets:
+                if hasattr(w, 'manually_fine_tune_toc'):
+                    w.manually_fine_tune_toc.hide()
+
         def restore_defaults(self):
             Config.restore_defaults(self)
             for panel in self.plugin_panels:

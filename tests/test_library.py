@@ -99,6 +99,10 @@ def check_convert_dialog(legacy_db, book_id):
     check('dialog', d.scrollArea.widget() is d.widgets[0],
           'pane switching still works after the rebuild')
 
+    toc = next(w for w in d.widgets if hasattr(w, 'manually_fine_tune_toc'))
+    check('dialog', toc.manually_fine_tune_toc.isHidden(),
+          'no offer to fine-tune the ToC afterwards, which only calibre itself can do')
+
     # the button of the window is meant for everything in it, but saves nothing by itself
     from calibre_plugins.epub_layout_fix.config import prefs
     saved = {k: prefs[k] for k in ('min_width_percent', 'polish_enabled')}
