@@ -984,8 +984,7 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
                         src=first['src'], img_entry=first['img_entry'], dims=first['dims'],
                         overflow=[o for m in measured for o in m['overflow']],
                         body_id=body_id, anchor_ids=[a for a in anchor_ids if a not in caption_ids],
-                        alt=first['alt'], title=title,
-                        lang=lang)
+                        alt=first['alt'], title=title, lang=lang)
 
     body_text = ''.join(body.itertext()).strip()
     if body_text:
