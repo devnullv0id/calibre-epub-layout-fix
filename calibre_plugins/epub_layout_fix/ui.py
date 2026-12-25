@@ -714,6 +714,9 @@ class ConvertAndFixGui(_BaseGui):
         if not ids:
             return
         bulk = len(ids) > 1
+        from calibre.ebooks.conversion.config import NoSupportedInputFormats
+        nothing = (_('Nothing to convert'),
+                   _('None of the selected books has a convertible format.'))
 
         # One book gets calibre's Convert window, several get its Bulk convert window - the same
         # choice calibre makes. The bulk window deliberately drops the per-book categories
@@ -726,6 +729,8 @@ class ConvertAndFixGui(_BaseGui):
                 d = make_bulk_convert_dialog(self.gui, self.gui.current_db, ids)
             else:
                 d = make_convert_dialog(self.gui, self.gui.current_db, ids[0])
+        except NoSupportedInputFormats:
+            return error_dialog(self.gui, *nothing, show=True)
         except Exception as e:                                 # noqa: BLE001
             return error_dialog(
                 self.gui, _('Conversion window unavailable'),
@@ -748,9 +753,7 @@ class ConvertAndFixGui(_BaseGui):
                 spec['temp_files'] += [f.name for f in (getattr(d, 'opf_file', None),
                                                         getattr(d, 'cover_file', None)) if f]
         if not jobs:
-            return error_dialog(self.gui, _('Nothing to convert'),
-                                _('None of the selected books has a convertible format.'),
-                                show=True)
+            return error_dialog(self.gui, *nothing, show=True)
         self._start(jobs, _('Converting and fixing %d book(s)') % len(jobs))
 
     _pick_source = staticmethod(pick_source)

@@ -524,6 +524,19 @@ def run_config_checks():
         check('config', ui.pick_source({'AZW3', 'MOBI'}) == 'AZW3', 'source preference: AZW3 > MOBI')
         check('config', ui.pick_source({'PDF'}, 'PDF') == 'PDF', 'an explicit preference wins')
         check('config', ui.pick_source(set()) is None, 'no formats -> nothing to convert')
+        check('config', ui.pick_source({'M4B', 'ORIGINAL_EPUB'}) is None,
+              'nor with formats calibre cannot read')
+        check('config', ui.pick_source({'M4B', 'MOBI'}, 'M4B') == 'MOBI',
+              'not even if one of them is asked for')
+        from calibre.customize import ui as plugins
+        readable = plugins.available_input_formats
+        try:
+            for formats, source in (({'mobi'}, 'MOBI'), ({'mobi', 'kfx'}, 'KFX')):
+                plugins.available_input_formats = lambda: formats
+                check('config', ui.pick_source({'KFX', 'MOBI'}) == source,
+                      'source preference: KFX > MOBI, but only with KFX Input: %s' % source)
+        finally:
+            plugins.available_input_formats = readable
     finally:
         for k, v in saved.items():
             if v is None:

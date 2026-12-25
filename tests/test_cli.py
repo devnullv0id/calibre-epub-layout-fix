@@ -501,6 +501,10 @@ def _check_library(lib, books, root):
         f.write('Chapter One\n\nJust enough text.\n')
     other = api.add_books([(Metadata('TextOnly', ['Tester']), {'TXT': txt})],
                           add_duplicates=True)[0][0]
+    m4b = os.path.join(root, 'src.m4b')
+    shutil.copy(txt, m4b)
+    audio = api.add_books([(Metadata('AudioOnly', ['Tester']), {'M4B': m4b})],
+                          add_duplicates=True)[0][0]
     api.backend.close()
 
     missing = os.path.join(root, 'not-a-library')
@@ -521,6 +525,10 @@ def _check_library(lib, books, root):
           '--report --convert skips a book that has no EPUB yet (exit %s): %s'
           % (code, out.strip().splitlines()[0]))
     check('library', '--dry-run' in out, 'and points at the mode that does work')
+    code, out = run(['--library', lib, '--ids', str(audio), '--convert'])
+    check('library', code == 0 and 'no convertible format' in out,
+          'a book in a format calibre cannot read is skipped, not failed (exit %s): %s'
+          % (code, out.strip().splitlines()[0]))
 
     code, out = run(['--library', lib, '--search', 'title:Cover', '--report'])
     check('library', out.count('would fix') == 1, '--search narrows it to one: %s'

@@ -561,6 +561,45 @@ def check_saving(legacy_db, tmp):
             prefs[k] = v
 
 
+def check_unreadable_formats(legacy_db, tmp):
+    """A book is converted from what calibre can read, and a book without that is no job."""
+    print('\n=== formats calibre cannot read ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import dialog, ui
+    try:
+        from qt.core import QWidget
+    except ImportError:
+        from PyQt5.Qt import QWidget
+
+    act = ui.ConvertAndFixGui(FakeGui(legacy_db), None)
+    act.gui = act.parent()
+    files = {fmt: os.path.join(tmp, 'formats.' + fmt.lower()) for fmt in ('M4B', 'TXT')}
+    for path in files.values():
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write('Chapter One\n\nJust enough text to convert.\n')
+    audio, both = [legacy_db.new_api.add_books(
+        [(Metadata('Formats', ['X']), formats)], add_duplicates=True)[0][0]
+        for formats in ({'M4B': files['M4B']}, files)]
+
+    specs = act._convert_jobs([audio, both])
+    check('formats', [(s['book_id'], s['convert_from'][-4:]) for s in specs] == [(both, '.txt')],
+          'an audiobook is not converted, and not taken if there is a text: %s'
+          % [s['convert_from'][-4:] for s in specs])
+    for spec in specs:
+        act._discard(spec)
+
+    parent, shown = QWidget(), []
+    real_dialog, real_error = dialog.make_convert_dialog, ui.error_dialog
+    dialog.make_convert_dialog = lambda _gui, *args: real_dialog(parent, *args)
+    ui.error_dialog = lambda *a, **k: shown.append(a[1])
+    act.selected_book_ids = lambda: [audio]
+    try:
+        act.run()
+    finally:
+        dialog.make_convert_dialog, ui.error_dialog = real_dialog, real_error
+    check('formats', shown == ['Nothing to convert'], 'the button says what is wrong: %s' % shown)
+
+
 def check_dry_run(legacy_db, tmp):
     """A dry run runs the whole pipeline and leaves the library untouched.
 
@@ -1329,6 +1368,9 @@ def main():
 
         # --- what is saved, and what is not worth it ------------------------------------
         check_saving(ldb, tmp)
+
+        # --- what a book can be converted from ------------------------------------------
+        check_unreadable_formats(ldb, tmp)
 
         # --- a dry run must do the work and keep none of it -----------------------------
         check_dry_run(ldb, tmp)

@@ -22,7 +22,10 @@ SOURCE_PREFERENCE = ('KFX', 'AZW3', 'MOBI', 'AZW', 'EPUB', 'KEPUB', 'DOCX', 'FB2
 
 
 def pick_source(fmts, preferred=None):
-    """The format to convert from, out of the ones this book actually has."""
+    """The format to convert from, out of the ones this book actually has and calibre can read."""
+    from calibre.customize.ui import available_input_formats
+
+    fmts = {f.upper() for f in available_input_formats()}.intersection(fmts)
     if preferred and preferred.upper() in fmts:
         return preferred.upper()
     for f in SOURCE_PREFERENCE:
