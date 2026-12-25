@@ -130,6 +130,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Work that had been done was thrown away if the layout needed no repair.** The buttons only saved
   a book that the layout fix had changed. A converted book is always saved now, and so is one that
   polish or beautify changed. An upgrade to EPUB 3 alone is still no reason to replace a book.
+- With automatic fixing on, calibre could hang when it was closed or switched to another library just
+  after a book had been added.
 
 ### Added
 

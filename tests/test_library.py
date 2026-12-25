@@ -1123,6 +1123,8 @@ def check_import_watcher(db, make_epub, tmp):
     from calibre.gui2 import Application
     QApplication.instance() or Application(sys.argv[:1])
 
+    from calibre.db.legacy import LibraryDatabase
+    from calibre.db.listeners import EventType
     from calibre_plugins.epub_layout_fix.automation import ImportWatcher
     from calibre_plugins.epub_layout_fix.config import prefs
 
@@ -1175,6 +1177,25 @@ def check_import_watcher(db, make_epub, tmp):
             db.add_format(new_id, 'EPUB', f, run_hooks=False)
         pump(4)
         check('auto', not calls, 'a book with ORIGINAL_EPUB is skipped (%r)' % calls)
+
+        # --- the thread that brings the events never waits for this one ---
+        # calibre waits for that thread when it closes a library, and would wait for ever.
+        def event(book_id):
+            t = threading.Thread(target=watcher._listener, daemon=True,
+                                 args=(EventType.format_added, '', (book_id, 'EPUB')))
+            t.start()
+            t.join(3)
+            return not t.is_alive()
+
+        other = LibraryDatabase(os.path.join(tmp, 'other')).new_api
+        theirs = other.add_books([(Metadata('Another Library', ['Someone']), {'EPUB': src})])[0][0]
+        watcher._seen.clear()
+        check('auto', event(theirs), 'an event is taken while the window is busy')
+        watcher.attach(other)
+        pump(2)
+        check('auto', not calls, 'and does not count for a library opened since (%r)' % calls)
+        watcher.attach(db)
+        other.close()
 
         # --- off means off ---
         calls[:] = []

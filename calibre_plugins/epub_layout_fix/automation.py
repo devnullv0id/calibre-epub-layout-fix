@@ -12,12 +12,14 @@ guards are in place - see :class:`ImportWatcher`.
 
 from __future__ import annotations
 
+from functools import partial
+
 try:
     from qt.core import QTimer
 except ImportError:                                            # older calibre
     from PyQt5.Qt import QTimer
 
-from calibre.gui2 import FunctionDispatcher, question_dialog
+from calibre.gui2 import Dispatcher, question_dialog
 
 from calibre_plugins.epub_layout_fix.config import auto_settings
 
@@ -48,12 +50,12 @@ class ImportWatcher(object):
         self._seen = set()
         self._asked_about = 0
 
-        # add_listener keeps only a weak reference, so the bound method has to be held here or it
-        # is collected the moment attach() returns and no event is ever delivered.
-        self._listener = self._on_db_event
+        self._listener = None
         # events arrive on calibre's event-dispatcher thread; everything after this runs on the
-        # GUI thread, which is the only thread allowed to touch the model or start a job
-        self._to_gui = FunctionDispatcher(self._book_touched)
+        # GUI thread, which is the only thread allowed to touch the model or start a job. It must
+        # not wait for that: calibre waits for its thread when it closes the library, in the GUI
+        # thread, and the two would wait for each other.
+        self._to_gui = Dispatcher(self._book_touched)
 
         self._timer = QTimer(self.gui)
         self._timer.setSingleShot(True)
@@ -68,6 +70,9 @@ class ImportWatcher(object):
         if new_api is self.db:
             return
         self.detach()
+        # add_listener keeps only a weak reference, so the callback has to be held here or it is
+        # collected the moment attach() returns and no event is ever delivered.
+        self._listener = partial(self._on_db_event, new_api)
         try:
             new_api.add_listener(self._listener)
         except Exception:                                      # noqa: BLE001 - never break startup
@@ -87,7 +92,7 @@ class ImportWatcher(object):
             self.db.remove_listener(self._listener)
         except Exception:                                      # noqa: BLE001
             pass
-        self.db = None
+        self.db = self._listener = None
         try:
             self._timer.stop()
         except Exception:                                      # noqa: BLE001 - already destroyed
@@ -102,7 +107,7 @@ class ImportWatcher(object):
         QTimer.singleShot(SUPPRESS_MS, lambda: self._suppressed.difference_update(ids))
 
     # -- the event stream ---------------------------------------------------------------
-    def _on_db_event(self, event_type, library_id, event_data):
+    def _on_db_event(self, db, event_type, library_id, event_data):
         """Called on calibre's event-dispatcher thread. Does as little as possible."""
         try:
             if not auto_settings()['enabled']:
@@ -118,12 +123,14 @@ class ImportWatcher(object):
                 return
             if book_id in self._suppressed or book_id in self._seen:
                 return
-            self._to_gui(book_id)
+            self._to_gui(db, book_id)
         except Exception:                                      # noqa: BLE001 - a listener that
             pass                                               # raises is dropped by calibre
 
-    def _book_touched(self, book_id):
+    def _book_touched(self, db, book_id):
         """GUI thread. Collect, and restart the settle timer."""
+        if db is not self.db:                                  # from a library closed meanwhile
+            return
         if book_id in self._suppressed or book_id in self._seen:
             return
         self._pending.add(book_id)
