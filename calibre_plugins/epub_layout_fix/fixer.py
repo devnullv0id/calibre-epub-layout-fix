@@ -1346,7 +1346,8 @@ def cover_rules(color=None):
     * the page's own stylesheet reaches the ``<svg>`` through a class selector - calibre writes
       ``.calibreN { height: auto; width: auto }`` - which outranks the ``height="100%"``
       presentation attribute and leaves the cover sized by the UA default. A class selector beats
-      a bare type selector, so these overrides have to be ``!important``.
+      a bare type selector, so these overrides have to be ``!important``. The width then follows
+      from the height, which on a phone is more than the screen has: hence the ``max-width``.
     * ``@page { margin: 5pt }`` and ``body { margin: 0 5pt }`` survive from the book's stylesheet
       and put a gutter around what should be a full-bleed page.
 
@@ -1363,7 +1364,8 @@ def cover_rules(color=None):
             '            html, body { margin: 0 !important; padding: 0 !important;\n'
             '                         height: 100%% !important;%s }\n'
             '            svg { display: block; margin: 0 auto !important; padding: 0;\n'
-            '                  width: auto !important; height: 100%% !important;%s }\n'
+            '                  width: auto !important; max-width: 100%% !important;\n'
+            '                  height: 100%% !important;%s }\n'
             '            /* %s */\n        '
             % (COVER_MARKER, bg, bg, COVER_END_MARKER))
 

@@ -161,6 +161,8 @@ def test_fixtures(workdir):
           'stretched cover repaired')
     for want in ('width: auto !important', 'height: 100% !important', 'margin: 0 !important'):
         check('cover', want in t, 'overrides .calibre2 with %r' % want)
+    check('cover', 'max-width: 100% !important' in t,
+          'the width that follows from the height ends at the edge of a narrow screen')
     check('cover', '@page { margin: 0' in t, 'the 5pt page margin is cancelled')
     check('cover', t.count(fixer.COVER_MARKER) == 2, 'the injected block is delimited at both ends')
 
