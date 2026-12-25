@@ -37,6 +37,13 @@ def webp_vp8l(w, h):
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
+def jpeg_fill(w, h):
+    """The start of a JPEG file, with a byte more than needed in front of the marker of the size."""
+    return (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+            + b"\xff\xff\xc0\x00\x11\x08" + struct.pack(">HH", h, w)
+            + b"\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xd9")
+
+
 def svg_img(w, h):
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d"><rect width="%d" '
             'height="%d"/></svg>' % (w, h, w, h)).encode()
@@ -113,18 +120,22 @@ build("pcthref.epub", {
                                ("img", "map.png", "image/png")], ["p1"]),
 })
 
-# ---- 3. WebP and SVG images ----
+# ---- 3. WebP, SVG and JPEG images ----
 build("webpsvg.epub", {
     "style.css": CSS,
     "a.webp": webp_vp8l(1000, 1500),
     "b.svg": svg_img(900, 1400),
+    "c.jpg": jpeg_fill(800, 1300),
     "p1.xhtml": page('<div><img src="a.webp" class="imgfull" alt=""/></div>'),
     "p2.xhtml": page('<div><img src="b.svg" class="imgfull" alt=""/></div>'),
+    "p3.xhtml": page('<div><img src="c.jpg" class="imgfull" alt=""/></div>'),
     "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
                                ("p2", "p2.xhtml", "application/xhtml+xml"),
+                               ("p3", "p3.xhtml", "application/xhtml+xml"),
                                ("css", "style.css", "text/css"),
                                ("i1", "a.webp", "image/webp"),
-                               ("i2", "b.svg", "image/svg+xml")], ["p1", "p2"]),
+                               ("i2", "b.svg", "image/svg+xml"),
+                               ("i3", "c.jpg", "image/jpeg")], ["p1", "p2", "p3"]),
 })
 
 # ---- 4. unknown image format -> must be reported, not silently dropped ----

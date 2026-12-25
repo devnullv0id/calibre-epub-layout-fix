@@ -81,8 +81,10 @@ def test_fixtures(workdir):
     z = zipfile.ZipFile(os.path.join(out, 'webpsvg.epub'))
     vb1 = ET.fromstring(page(z, 'p1.xhtml')).find('.//' + SVG + 'svg').get('viewBox')
     vb2 = ET.fromstring(page(z, 'p2.xhtml')).find('.//' + SVG + 'svg').get('viewBox')
+    p3 = page(z, 'p3.xhtml')
     check('webpsvg', vb1 == '0 0 1000 1500', 'WebP dimensions read -> %r' % vb1)
     check('webpsvg', vb2 == '0 0 900 1400', 'SVG image dimensions read -> %r' % vb2)
+    check('webpsvg', 'viewBox="0 0 800 1300"' in p3, 'JPEG dimensions read after a fill byte')
 
     z = zipfile.ZipFile(os.path.join(out, 'badimg.epub'))
     check('badimg', '<svg' not in page(z, 'p1.xhtml'), 'unreadable image left untouched')

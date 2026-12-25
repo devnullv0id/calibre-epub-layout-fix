@@ -141,7 +141,10 @@ def image_size(data):
                 i += 1
                 continue
             marker = data[i + 1]
-            if marker in (0xD8, 0xD9, 0x01, 0xFF) or 0xD0 <= marker <= 0xD7:
+            if marker == 0xFF:                                 # a fill byte in front of the marker
+                i += 1
+                continue
+            if marker in (0xD8, 0xD9, 0x01) or 0xD0 <= marker <= 0xD7:
                 i += 2
                 continue
             if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):

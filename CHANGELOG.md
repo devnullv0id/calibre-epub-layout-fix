@@ -106,6 +106,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CSS the plugin cannot follow, such as `p:first-child`, `h1 + p` or `calc()`, was treated as if it
   was not there. Where it decides whether an image counts as full-page, the page is left alone now
   and listed in the report as `unreadable-css`.
+- Some JPEG files were listed as `unreadable-image`, and their page or cover left as it was: those with
+  a padding byte in front of the part that holds the size, which the format allows.
 
 ### Added
 
