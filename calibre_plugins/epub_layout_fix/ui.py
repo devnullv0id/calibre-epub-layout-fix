@@ -101,6 +101,19 @@ def saved_recommendations(db, book_id, src_fmt):
     return recs
 
 
+class LayoutJob(ThreadedJob):
+    """A job that is not called "Finished" in calibre's list if it was a dry run.
+
+    calibre sets that text whenever it looks at a job that is over, so replacing it would not last.
+    """
+
+    @property
+    def status_text(self):
+        if self.is_finished and not self.failed and (self.result or {}).get('dry_run'):
+            return _('Dry run - discarded')
+        return super().status_text
+
+
 class _BaseGui(InterfaceAction):
     """Shared selection handling, job dispatch and result reporting."""
 
@@ -160,8 +173,8 @@ class _BaseGui(InterfaceAction):
                 verb = _('Dry run:') + ' ' + verb.lower()
             desc = (_('%(verb)s book %(i)d of %(n)d (%(t)s)')
                     % {'verb': verb, 'i': i, 'n': total, 't': title})
-            job = ThreadedJob('epub_layout_fix', desc, worker, (spec,), {},
-                              Dispatcher(partial(self._one_finished, batch, spec)))
+            job = LayoutJob('epub_layout_fix', desc, worker, (spec,), {},
+                            Dispatcher(partial(self._one_finished, batch, spec)))
             # calibre never calls back for a job that is cancelled while it waits, only this
             job.done2 = Dispatcher(partial(self._one_cancelled, batch, spec))
             self.gui.job_manager.run_threaded_job(job)
@@ -186,8 +199,6 @@ class _BaseGui(InterfaceAction):
             if result:
                 self._commit_results([result])
                 batch['results'].append(result)
-                if result.get('dry_run'):
-                    self._mark_dry(job)
         self._discard(spec)
         self._count(batch)
 
@@ -348,20 +359,6 @@ class _BaseGui(InterfaceAction):
             if str(self.gui.search.current_text or '').strip() == 'marked:%s' % self.MARK_LABEL:
                 if not [b for b, t in keep.items() if t == self.MARK_LABEL]:
                     self.gui.search.set_search_string('')
-        except Exception:                                      # noqa: BLE001 - cosmetic only
-            pass
-
-    @staticmethod
-    def _mark_dry(job):
-        """Say "discarded" rather than "Finished" once a dry-run job lands.
-
-        ``BaseJob.status_text`` returns ``_message`` while a job runs - which the progress
-        notifications set, so the stages already read "Dry run: polishing" - but switches to
-        ``_status_text`` on completion, and calibre puts "Finished" there. A finished dry run
-        claiming to be finished is the confusing half, so the text is replaced.
-        """
-        try:
-            job._status_text = _('Dry run - discarded')
         except Exception:                                      # noqa: BLE001 - cosmetic only
             pass
 

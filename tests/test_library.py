@@ -775,6 +775,15 @@ def check_dry_run(legacy_db, tmp):
     check('dry', 'ORIGINAL_EPUB' in {f.upper() for f in db.formats(book_id)},
           'a real run does write, so the dry run was the only thing holding it back')
 
+    # --- calibre's list of jobs keeps the two apart as well, also after a while ----------
+    del act._report
+    for dry_run, cancel, said in ((True, (), 'Dry run - discarded'), (True, (0,), 'Stopped'),
+                                  (False, (), 'Finished')):
+        act.dry_run = dry_run
+        run_batch(act, act._epub_jobs([book_id])[0], cancel)
+        status = act.gui.job_manager.jobs[0].status_text
+        check('dry', status == said, 'the job is listed as %r' % status)
+
 
 def check_report_action(legacy_db, tmp):
     """Drive the report action the way the toolbar does, not just its widgets.

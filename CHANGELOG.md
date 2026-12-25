@@ -152,6 +152,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   also be cancelled at any moment, and calibre survives if it crashes.
 - With automatic fixing on, books in another format were converted with calibre's built-in settings.
   What you had set under *Preferences → Conversion*, such as margins or extra CSS, had no effect.
+- A dry run was listed as *Finished* in calibre's list of jobs like any other. It says *Dry run -
+  discarded* now, as it was meant to.
 
 ### Added
 
