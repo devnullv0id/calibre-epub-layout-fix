@@ -398,6 +398,8 @@ def _one_file(path, ctx, opts, out, claimed, epubs):
     base = os.path.splitext(os.path.basename(path))[0] + '.epub'
     if opts.output_dir:
         final = os.path.join(opts.output_dir, base)
+        if os.path.exists(final) and os.path.samefile(path, final):
+            return _failed(path, 'is in the --output-dir itself, so the result would replace it')
     elif converting:
         final = os.path.normpath(os.path.join(os.path.dirname(path), base))
     else:

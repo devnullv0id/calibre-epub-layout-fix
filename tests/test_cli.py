@@ -336,6 +336,21 @@ def check_output_dir(tmp):
     check('outdir', os.path.exists(produced), 'the result is written into a created directory')
     check('outdir', digest(book) == before, 'and the input is left exactly as it was')
 
+    # the directory the book is in, by its own name, relative and in another spelling
+    folder = os.path.dirname(book)
+    here = os.getcwd()
+    os.chdir(folder)
+    try:
+        for same in (folder, '.', os.path.join(outdir, '..', '..', 'books'), folder.upper()):
+            if not os.path.isdir(same):                        # upper case is another name on Linux
+                continue
+            code, out = run(['--output-dir', same, book])
+            check('outdir', code == 1 and digest(book) == before,
+                  'the book is not replaced if that is where it is: %s'
+                  % out.strip().splitlines()[0])
+    finally:
+        os.chdir(here)
+
 
 def check_convert(tmp):
     print('\n=== --convert ===')
