@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.join(ROOT, 'calibre_plugins', 'epub_layout_fix'))
 
 import fixer  # noqa: E402
 
+XH = '{http://www.w3.org/1999/xhtml}'
 SVG = '{http://www.w3.org/2000/svg}'
 XLINK = '{http://www.w3.org/1999/xlink}'
 
@@ -216,9 +217,9 @@ def test_links(workdir):
     for words in ('First list', 'Before the note', 'and after it.', 'Second list'):
         check('notes', words in t, 'text around a dead note link stays: %r' % words)
     check('notes', 'notes.xhtml' not in t, 'the dead note link is gone')
-    ref = ET.fromstring(t).find('.//{http://www.w3.org/1999/xhtml}p/*')
-    check('notes', ref.tag.endswith('}span') and dict(ref.attrib) == {'id': 'r1', 'class': 'ref'},
-          'its id and class stay, the attributes of a link go: %s' % ref.attrib)
+    refs = [dict(el.attrib) for el in ET.fromstring(t).iter(XH + 'span')]
+    check('notes', refs == [{'id': 'r1', 'class': 'ref'}],
+          'its id and class stay, the attributes of a link go: %s' % refs)
     t = page(z, 'p2.xhtml')
     for words in ('The note itself.', 'Another note.'):
         check('notes', words in t, 'the note survives its dead back link: %r' % words)
