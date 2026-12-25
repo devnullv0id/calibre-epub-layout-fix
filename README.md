@@ -255,10 +255,10 @@ calibre-debug -r "EPUB Layout Fix" -- --library ~/Calibre --ids 41,42
 ```
 
 A directory yields its EPUBs; with `--convert` it also yields KFX, AZW3, MOBI, AZW, KEPUB, DOCX,
-FB2 and PDF, skipping any that already has an EPUB of the same name beside it. A file is never
-converted over an EPUB that is there, nor over one in `--output-dir`; remove the EPUB to convert the
-book again. `--report` reads the book and writes nothing, so it works on EPUBs only; use `--dry-run`
-for anything else.
+FB2 and PDF. Of files with the same name it takes only the EPUB, or else the first of these formats
+that calibre can read. A file is never converted over an EPUB that is there, nor over one in
+`--output-dir`; remove the EPUB to convert the book again. `--report` reads the book and writes
+nothing, so it works on EPUBs only; use `--dry-run` for anything else.
 
 Every layout setting has a flag (`--no-covers`, `--min-width 70`, and so on) starting from the
 value saved in calibre, and `--defaults` ignores the saved configuration so a script behaves the

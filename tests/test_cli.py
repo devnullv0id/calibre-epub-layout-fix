@@ -214,6 +214,15 @@ def check_collect(tmp):
                                                             jobs.SOURCE_PREFERENCE)]
     check('collect', 'twin.epub' in names and 'twin.azw3' not in names,
           'a twin.azw3 beside twin.epub is dropped: %r' % sorted(names))
+
+    # it is one book as well if there is no EPUB, and then the best of its formats counts
+    for ext in ('azw', 'azw3', 'pdf'):
+        with open(os.path.join(mixed, 'several.' + ext), 'wb') as f:
+            f.write(b'x')
+    names = [os.path.basename(f) for f in cli.collect_files([mixed], False, warnings,
+                                                            jobs.SOURCE_PREFERENCE)]
+    check('collect', [n for n in names if 'several' in n] == ['several.azw3'],
+          'of a book in several formats only the best is taken: %r' % sorted(names))
     shutil.rmtree(mixed, ignore_errors=True)
 
 
@@ -363,6 +372,12 @@ def check_convert(tmp):
         check('convert', code == 0 and 'SKIP' in out and mine in out and digest(mine) == before,
               'an EPUB is not replaced by a conversion %s: %s'
               % (' '.join(args[:1]), out.strip().splitlines()[0]))
+
+    # a shell makes names out of ~/Books/*, and the EPUB there is the better one of the two
+    os.remove(os.path.join(outdir, 'plain.epub'))
+    code, out = run(['--convert', '--output-dir', outdir, src, produced])
+    check('convert', code == 0 and 'SKIP  %s: ' % src in out and '-> ' + outdir in out,
+          'nor does it take the place of one that is worked on as well:\n%s' % out)
 
 
 def check_robustness(tmp):

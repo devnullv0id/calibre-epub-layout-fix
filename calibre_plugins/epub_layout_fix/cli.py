@@ -251,9 +251,13 @@ def collect_files(paths, recursive, warnings, extra_formats=()):
             found.append(os.path.normpath(p))
 
     def scan(root, names):
+        books = {}
         for f in sorted(names):
             full = os.path.join(root, f)
             if os.path.isfile(full) and os.path.splitext(f)[1].lower() in wanted:
+                books.setdefault(_stem(full), []).append(full)
+        for files in books.values():
+            for full in _best_of(files):
                 add(full)
 
     for p in paths:
@@ -267,21 +271,21 @@ def collect_files(paths, recursive, warnings, extra_formats=()):
             add(p)
         else:
             warnings.append('no such file or directory: %s' % p)
-    return _drop_shadowed(found)
+    return found
 
 
-def _drop_shadowed(files):
-    """Drop a convertible file whose EPUB is also in the list.
+def _stem(path):
+    """What the files of one book have in common."""
+    return os.path.normcase(os.path.splitext(os.path.abspath(path))[0])
 
-    A directory holding both ``book.azw3`` and ``book.epub`` would otherwise convert the AZW3
-    straight over the EPUB that is sitting right there - and, because the list is sorted, do it
-    before the EPUB itself is even looked at.
-    """
-    epubs = {os.path.normcase(os.path.splitext(f)[0]) for f in files
-             if f.lower().endswith('.epub')}
-    return [f for f in files
-            if f.lower().endswith('.epub')
-            or os.path.normcase(os.path.splitext(f)[0]) not in epubs]
+
+def _best_of(files):
+    """What to work on if a directory holds a book in several formats: its EPUB, or else the one
+    that would be converted if they were in a library."""
+    formats = {os.path.splitext(f)[1][1:].upper(): f for f in files}
+    if 'EPUB' in formats:
+        return [f for f in files if f.lower().endswith('.epub')]
+    return [formats.get(jobs.pick_source(formats), files[0])]
 
 
 def resolve_ids(db, opts):
@@ -368,9 +372,10 @@ def process_files(paths, ctx, opts, out):
     run and every result already collected.
     """
     results, claimed = [], {}
+    epubs = {_stem(p): p for p in paths if p.lower().endswith('.epub')}
     for n, path in enumerate(paths, 1):
         try:
-            result = _one_file(path, ctx, opts, out, claimed)
+            result = _one_file(path, ctx, opts, out, claimed, epubs)
         except Exception:                                      # noqa: BLE001 - one book, not the run
             result = _failed(path, traceback.format_exc())
         results.append(result)
@@ -378,7 +383,7 @@ def process_files(paths, ctx, opts, out):
     return results
 
 
-def _one_file(path, ctx, opts, out, claimed):
+def _one_file(path, ctx, opts, out, claimed, epubs):
     converting = os.path.splitext(path)[1].lower() != '.epub'
     if converting:
         if not opts.convert:
@@ -387,6 +392,8 @@ def _one_file(path, ctx, opts, out, claimed):
             # run_report only ever opens a zip, so pointing it at a MOBI reports a BadZipFile
             # that says nothing about the book
             return _skipped(path, NO_REPORT)
+        if _stem(path) in epubs:                               # both were named
+            return _skipped(path, EPUB_THERE % epubs[_stem(path)])
 
     base = os.path.splitext(os.path.basename(path))[0] + '.epub'
     if opts.output_dir:
