@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   taken for a landmark, and everything from the previous `<li` to the next `</li>` went with it,
   whole paragraphs included. Only entries of the landmarks list are removed now, and only if no
   working link is inside them; every other dead link leaves its text behind.
+- **A page of text could be painted black.** In a book that did not declare its cover the way the
+  plugin expected, any page called `titlepage.xhtml` was taken for it, and a declared cover page got
+  the dark background even with text on it. A page with visible text is no longer treated as the
+  cover, whatever it is called.
+- The cover is also found when the guide lists `href` before `type`, and in EPUB 3 books that name
+  it only in their landmarks.
 - A dead link that became plain text lost its `id`, so every working link to that spot broke. It
   keeps its `id` or `name` now, along with its class, language and style.
 - Removing the only entry of the landmarks list left an empty `<ol>` behind, which is not valid in

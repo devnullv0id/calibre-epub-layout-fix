@@ -398,6 +398,68 @@ build("ornament.epub", {
                                ("img", "map.png", "image/png")], ["p1", "p2", "p3"]),
 })
 
+# ---- 17. finding the cover, and not taking a page of text for it ----
+# The cover gets a black background, so a page of black text must never be mistaken for it. A
+# text title page called titlepage.xhtml is in two of these, next to a cover that is only named in
+# the landmarks, and in a book that names none.
+title_text = page('<h1>The Title</h1>\n<p>A Novel</p>\n<p>The Author</p>')
+svg_cover = page('<svg xmlns="http://www.w3.org/2000/svg" '
+                 'xmlns:xlink="http://www.w3.org/1999/xlink" width="100%" height="100%" '
+                 'viewBox="0 0 1200 1800" preserveAspectRatio="none">'
+                 '<title>Cover</title><image width="1200" height="1800" '
+                 'xlink:href="cover.png"/></svg>')
+build("landmarkcover.epub", {
+    "style.css": CSS,
+    "cover.png": png(1200, 1800),
+    "cover.xhtml": svg_cover,
+    "titlepage.xhtml": title_text,
+    "nav.xhtml": epub_page('<nav epub:type="toc"><ol>\n'
+                           '  <li><a href="titlepage.xhtml">Title</a></li>\n</ol></nav>\n'
+                           '<nav epub:type="landmarks"><ol>\n'
+                           '  <li><a epub:type="cover" href="cover.xhtml">Cover</a></li>\n'
+                           '</ol></nav>'),
+    "content.opf": opf("3.0", [("cover", "cover.xhtml", "application/xhtml+xml", "svg"),
+                               ("title", "titlepage.xhtml", "application/xhtml+xml"),
+                               ("nav", "nav.xhtml", "application/xhtml+xml", "nav"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "cover.png", "image/png")], ["cover", "title"]),
+})
+
+build("texttitle.epub", {
+    "style.css": CSS,
+    "titlepage.xhtml": title_text,
+    "p1.xhtml": page('<p>Chapter one.</p>'),
+    "content.opf": opf("3.0", [("title", "titlepage.xhtml", "application/xhtml+xml"),
+                               ("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css")], ["title", "p1"]),
+})
+
+
+def guide(cover):
+    """An EPUB 2 package file that names its cover page, the href before the type."""
+    return opf("2.0", [("cover", cover, "application/xhtml+xml"),
+                       ("css", "style.css", "text/css"),
+                       ("img", "cover.png", "image/png")], ["cover"]).replace(
+        '</package>', '  <guide>\n    <reference href="%s" title="Cover" type="cover"/>\n'
+        '  </guide>\n</package>' % cover)
+
+
+# The heading is there for the table of contents only. Nobody sees it, so this is a plain cover.
+build("guidecover.epub", {
+    "style.css": CSS + '.toc-only { display: none }',
+    "cover.png": png(1200, 1800),
+    "front.xhtml": page('<h1 class="toc-only">Cover</h1>\n'
+                        '<div><img src="cover.png" alt="Cover"/></div>'),
+    "content.opf": guide("front.xhtml"),
+})
+build("textcover.epub", {
+    "style.css": CSS,
+    "cover.png": png(1200, 1800),
+    "front.xhtml": page('<div><img src="cover.png" alt="Cover"/></div>\n'
+                        '<p>First published in 1998 by a small press.</p>'),
+    "content.opf": guide("front.xhtml"),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

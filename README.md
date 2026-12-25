@@ -59,7 +59,8 @@ of usable height, so it clips or spills onto a second page.
 unless *Preserve cover aspect ratio* is enabled, which distorts every cover it produces.
 
 **Bright letterbox bands.** Once a cover is correctly fitted, the leftover bands take the page
-background, which is white by default.
+background, which is white by default. A cover page with text on it is not painted, since the text
+would end up black on black; it is treated like any other page.
 
 ### How
 

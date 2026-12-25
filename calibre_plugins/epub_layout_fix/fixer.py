@@ -498,8 +498,20 @@ def parse_xhtml(text):
         return None
 
 
-def find_cover_page(zf, names, opf_name):
-    """Locate the cover page. Order matters - KFX-converted books have no titlepage.xhtml."""
+def _body_of(root):
+    body = root.find(XH + 'body')
+    return root.find('body') if body is None else body
+
+
+def _is_landmark(link):
+    """Whether a link is an entry of the EPUB 3 landmarks list."""
+    nav = link.around('nav')
+    return nav is not None and 'landmarks' in nav.attributes.get('epub:type', '').split()
+
+
+def _declared_cover(zf, names, opf_name):
+    """The page the book itself calls its cover. Order matters - KFX-converted books leave only
+    the manifest property."""
     for n in names:
         if not re.search(r'\.x?html?$', n.lower()):
             continue
@@ -521,14 +533,36 @@ def find_cover_page(zf, names, opf_name):
                     e = resolve_path(opf_name, href.group(1))
                     if e and e in names:
                         return e
-            g = re.search(r'<reference\b[^>]*type\s*=\s*"cover"[^>]*href\s*=\s*"([^"]+)"', opf, re.I)
-            if g:
-                e = resolve_path(opf_name, g.group(1))
+            for el in find_elements(opf):
+                if el.tag == 'reference' and el.attributes.get('type', '').lower() == 'cover':
+                    e = resolve_path(opf_name, el.attributes.get('href'))
+                    if e and e in names:
+                        return e
+
+    # EPUB 3 has no guide; there the landmarks say which page is the cover
+    for nav in nav_documents(zf, names, opf_name):
+        for el in find_elements(_text(zf, nav)):
+            if 'cover' in el.attributes.get('epub:type', '').split() and _is_landmark(el):
+                e = resolve_path(nav, el.attributes.get('href'))
                 if e and e in names:
                     return e
+    return None
 
+
+def find_cover_page(zf, names, opf_name):
+    """Locate the cover page, unless there is anything to read on it.
+
+    The cover gets a dark background and loses its margins, which would leave black text on black.
+    A cover page with text on it is therefore treated like every other page. Without a declared
+    cover, calibre's name for it is all there is to go by, but any title page may be called that.
+    """
+    cover = _declared_cover(zf, names, opf_name)
+    if cover:
+        return None if shows_text(zf, cover, names) else cover
     for n in names:
-        if n.lower().endswith('titlepage.xhtml'):
+        if (n.lower().endswith('titlepage.xhtml')
+                and re.search(r'<(?:\w+:)?(?:img|image)\b', _text(zf, n))
+                and not shows_text(zf, n, names)):
             return n
     return None
 
@@ -575,6 +609,62 @@ def _stylesheet_rules(zf, entry, names, root):
     return rules
 
 
+def _style_chain(el, body, parents):
+    """``el`` with everything around it up to the body, outermost first, described the way
+    :func:`computed_styles` expects."""
+    chain_els = [el]
+    while el is not body and el in parents:
+        el = parents[el]
+        chain_els.append(el)
+    chain_els.reverse()
+
+    chain = []
+    for el in chain_els:
+        style_attr = el.get('style') or ''
+        inline = {}
+        for part in style_attr.split(';'):
+            c = part.find(':')
+            if c < 1:
+                continue
+            inline[part[:c].strip().lower()] = (part[c + 1:].strip().lower(), True)
+        chain.append({
+            'tag': el.tag.split('}')[-1].lower(),
+            'classes': set((el.get('class') or '').split()),
+            'id': el.get('id'),
+            'inline': inline,
+        })
+    return chain
+
+
+#: Elements whose text is about the page, not on it.
+UNSEEN_TAGS = frozenset({'title', 'desc', 'metadata', 'script', 'style'})
+
+
+def shows_text(zf, entry, names):
+    """Whether there is anything to read on a page.
+
+    Text the stylesheet hides does not count: covers often carry a heading that is only there for
+    the table of contents. A page that cannot be parsed might hold anything, so it counts as text.
+    """
+    root = parse_xhtml(_text(zf, entry) or '')
+    if root is None:
+        return True
+    body = _body_of(root)
+    if body is None:
+        return False
+    rules = _stylesheet_rules(zf, entry, names, root)
+    parents = {c: p for p in body.iter() for c in p}
+    for el in body.iter():
+        if not ((el.text or '') + ''.join(child.tail or '' for child in el)).strip():
+            continue
+        chain = _style_chain(el, body, parents)
+        if (not any(node['tag'] in UNSEEN_TAGS for node in chain)
+                and not any(style.get('display') == 'none'
+                            for style in computed_styles(chain, rules))):
+            return True
+    return False
+
+
 def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percent):
     """Resolve the cascade for one image and decide whether it is displayed full-page.
 
@@ -596,28 +686,7 @@ def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percen
                          "could not read dimensions of '%s' (%s)"
                          % (img_entry.split('/')[-1], ext), None)}
 
-    chain_els, cur = [img], img
-    while cur is not body and cur in parents:
-        cur = parents[cur]
-        chain_els.append(cur)
-    chain_els.reverse()
-
-    chain = []
-    for el in chain_els:
-        style_attr = el.get('style') or ''
-        inline = {}
-        for part in style_attr.split(';'):
-            c = part.find(':')
-            if c < 1:
-                continue
-            inline[part[:c].strip().lower()] = (part[c + 1:].strip().lower(), True)
-        chain.append({
-            'tag': el.tag.split('}')[-1].lower(),
-            'classes': set((el.get('class') or '').split()),
-            'id': el.get('id'),
-            'inline': inline,
-        })
-
+    chain = _style_chain(img, body, parents)
     comp = computed_styles(chain, rules)
     istyle = comp[-1]
     width = istyle.get('width')
@@ -727,9 +796,7 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
     if root is None:
         return _skip(entry, 'unparsable', 'XHTML did not parse as XML')
 
-    body = root.find(XH + 'body')
-    if body is None:
-        body = root.find('body')
+    body = _body_of(root)
     if body is None:
         return None
 
@@ -1247,9 +1314,9 @@ def _landmark_entry(link, working):
     in it, since a list may not be empty. ``working`` are the page's links that do lead somewhere;
     nothing that holds one of them goes.
     """
-    nav, item = link.around('nav'), link.around('li')
-    if nav is None or 'landmarks' not in nav.attributes.get('epub:type', '').split():
+    if not _is_landmark(link):
         return None
+    nav, item = link.around('nav'), link.around('li')
     if item is None or not nav.start < item.start < link.end <= item.end <= nav.end:
         return None
 

@@ -282,6 +282,38 @@ def test_svg(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_covers(workdir):
+    print('\n=== covers ===')
+    res, z = fixed(workdir, 'landmarkcover')
+    t = page(z, 'cover.xhtml')
+    check('landmarkcover', res.cover_fixed and fixer.COVER_MARKER in t and 'xMidYMid meet' in t,
+          'a cover named only in the landmarks is repaired: %s' % res.summary())
+    check('landmarkcover', z.read('titlepage.xhtml')
+          == original(workdir, 'landmarkcover', 'titlepage.xhtml'),
+          'the text title page next to it is left as it is')
+
+    res, z = fixed(workdir, 'texttitle')
+    check('texttitle', not res.changed and z.read('titlepage.xhtml')
+          == original(workdir, 'texttitle', 'titlepage.xhtml'),
+          'a text title page is not taken for the cover: %s' % res.details)
+
+    res, z = fixed(workdir, 'guidecover')
+    t = page(z, 'front.xhtml')
+    check('guidecover', res.cover_fixed and 'background-color: #000000' in t,
+          'a guide entry counts in any attribute order: %s' % res.summary())
+    check('guidecover', '<h1 class="toc-only">Cover</h1>' in t,
+          'a heading nobody sees neither prevents that nor gets lost')
+
+    res, z = fixed(workdir, 'textcover')
+    check('textcover', not res.changed and z.read('front.xhtml')
+          == original(workdir, 'textcover', 'front.xhtml'),
+          'a cover page with text on it is never painted: %s' % res.details)
+    check('textcover', [(e['page'], e['category']) for e in res.ledger]
+          == [('front.xhtml', 'captioned-candidate')],
+          'it is reported like any other page: %s' % res.ledger)
+
+
+# ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
     'image_pages': 56,
@@ -366,6 +398,7 @@ def main():
         test_fixtures(workdir)
         test_links(workdir)
         test_svg(workdir)
+        test_covers(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:
