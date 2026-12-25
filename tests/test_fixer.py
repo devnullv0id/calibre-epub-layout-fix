@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from xml.etree import ElementTree as ET
 
@@ -575,6 +576,32 @@ def test_verification(workdir):
             ('a lost mimetype', dict(without='mimetype'), 'entries lost: mimetype')):
         found = problems(**damage)
         check('verify', said in found, '%s is refused: %s' % (what, found))
+
+    # ---- and whatever happens then, there is a book ----
+    # Windows refuses to replace a file that another program has open, such as a virus scanner.
+    real, sleep = os.replace, time.sleep
+    for what, refusals in (('a moment', 2), ('good', 10 ** 6)):
+        work = os.path.join(workdir, 'in-use.epub')
+        shutil.copy(os.path.join(workdir, 'fixtures-src', 'svgnone.epub'), work)
+        tries = []
+
+        def in_use(source, target):
+            tries.append(target)
+            if len(tries) <= refusals:
+                raise PermissionError('in use')
+            real(source, target)
+
+        os.replace, time.sleep = in_use, lambda _seconds: None
+        try:
+            res = fixer.fix_epub(work)
+        finally:
+            os.replace, time.sleep = real, sleep
+        left = [f for f in os.listdir(workdir) if f.startswith('in-use')]
+        with zipfile.ZipFile(work) as z:
+            same = z.read('p1.xhtml') == original(workdir, 'svgnone', 'p1.xhtml')
+        check('verify', left == ['in-use.epub'] and bool(res.error) == same == (what == 'good'),
+              'a book that is in use for %s is %s: %s' % (
+                  what, 'still there' if same else 'repaired', res.error or 'no error'))
 
 
 def test_sizes(workdir):

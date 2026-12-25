@@ -30,6 +30,7 @@ import os
 import posixpath
 import re
 import struct
+import time
 import unicodedata
 import zipfile
 from functools import lru_cache
@@ -1451,6 +1452,20 @@ def write_epub(src_path, dest_path, replacements):
                 zout.writestr(zi, data)
 
 
+def _put_in_place(new_path, path):
+    """Let a finished file take the place of the old one.
+
+    Windows refuses that as long as another program has one of them open, and a virus scanner does
+    for a moment with every new file.
+    """
+    for _attempt in range(50):
+        try:
+            return os.replace(new_path, path)
+        except PermissionError:
+            time.sleep(0.1)
+    os.replace(new_path, path)
+
+
 def _broken_refs(text, entry, names):
     """The files the SVGs on a page refer to and the book does not contain."""
     refs = [el.attributes.get('xlink:href', '') for el in find_elements(text)]
@@ -1863,9 +1878,7 @@ def fix_epub(path, settings=None, dest=None):
             result.problems = verify_epub(path, tmp, set(replacements))
             if result.problems:
                 return result
-            if os.path.exists(target):
-                os.remove(target)
-            os.replace(tmp, target)
+            _put_in_place(tmp, target)
             result.changed = True
         finally:
             if os.path.exists(tmp):
