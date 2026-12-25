@@ -1702,10 +1702,10 @@ def main():
         for anchor in ('wrap', 'page_42', 'theimg'):
             check('result', 'id="%s"' % anchor in t, 'anchor %r preserved' % anchor)
 
-        z = zipfile.ZipFile(after)
-        i0 = z.infolist()[0]
-        check('result', i0.filename == 'mimetype' and i0.compress_type == 0
-              and z.testzip() is None, 'archive sound in the library')
+        with zipfile.ZipFile(after) as z:
+            i0 = z.infolist()[0]
+            check('result', i0.filename == 'mimetype' and i0.compress_type == 0
+                  and z.testzip() is None, 'archive sound in the library')
 
         # --- the combined conversion windows, single and bulk ---------------------------
         check_convert_dialog(ldb, book_id)
