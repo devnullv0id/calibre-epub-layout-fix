@@ -681,6 +681,12 @@ sizes = {
         '@supports (display: block) { @media not screen { img { width: 97%; } } }'),
     "full-for-screens.xhtml": sized(for_screens, '%s%s%s' % (
         ''.join('<div class="b%d">' % i for i in range(7)), IMAGE, '</div>' * 7)),
+    "small-child.xhtml": sized('div > img { width: 30%; }'),
+    "small-child-first.xhtml": sized('div>img { width: 30%; } img { width: 90%; }'),
+    # the div next to the image is not the one meant, but the one above it is
+    "small-child-far.xhtml": sized('.top > div img { width: 30%; }',
+                                   '<div class="top"><div>%s</div></div>' % IMAGE),
+    "full-grandchild.xhtml": sized('body > img { width: 30%; }'),
 }
 build("sizes.epub", dict(sheets, **sizes, **{
     "map.png": png(1200, 1800),

@@ -288,15 +288,12 @@ def expand_box_shorthand(decls):
 def specificity(selector):
     a = len(re.findall(r'#[\w-]+', selector))
     b = len(re.findall(r'\.[\w-]+', selector))
-    c = len(re.findall(r'(?:^|\s)([a-zA-Z][\w-]*)', selector))
+    c = len(re.findall(r'(?:^|[\s>])([a-zA-Z][\w-]*)', selector))
     return a, b, c
 
 
 def _compound_matches(compound, node):
-    """``None`` means the selector syntax is unsupported and the rule should be ignored."""
     m = _COMPOUND_RE.match(compound)
-    if not m:
-        return None
     tag = (m.group(1) or '').lower()
     if tag and tag != '*' and tag != node['tag']:
         return False
@@ -313,34 +310,22 @@ def _compound_matches(compound, node):
 def selector_matches(selector, chain):
     """Match ``selector`` against ``chain`` (root-first; the target is ``chain[-1]``).
 
-    Only descendant combinators are understood. Anything else returns ``None`` so the caller
+    Descendant and child combinators are understood. Anything else returns ``None`` so the caller
     can ignore the rule rather than guess at its meaning.
     """
-    if re.search(r'[>+~\[:]', selector):
+    steps = re.findall(r'(>?)\s*([^\s>]+)', selector)         # 'a > b c': ('', a), ('>', b), ('', c)
+    if not all(_COMPOUND_RE.match(compound) for _child, compound in steps):
         return None
-    parts = selector.split()
-    if not parts:
-        return False
-    target = _compound_matches(parts[-1], chain[-1])
-    if target is None:
-        return None
-    if not target:
-        return False
-    i = len(chain) - 2
-    for comp in reversed(parts[:-1]):
-        matched = False
-        while i >= 0:
-            r = _compound_matches(comp, chain[i])
-            if r is None:
-                return None
-            if r:
-                matched = True
-                i -= 1
-                break
-            i -= 1
-        if not matched:
+
+    def fits(step, i):
+        """Whether ``chain[i]`` matches this step, and what is above it the steps before."""
+        child, compound = steps[step]
+        if i < 0 or not _compound_matches(compound, chain[i]):
             return False
-    return True
+        above = [i - 1] if child else range(i - 1, -1, -1)
+        return not step or any(fits(step - 1, up) for up in above)
+
+    return bool(steps) and fits(len(steps) - 1, len(chain) - 1)
 
 
 def computed_styles(chain, rules):
