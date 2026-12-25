@@ -143,7 +143,8 @@ It hooks calibre's database event stream rather than the *Add books* action, so 
 counts: Add books, drag and drop, the content server, a connected device, a watched folder. Books
 arriving in another format are converted to EPUB and repaired, and the original format is kept.
 Events are debounced, so adding fifty books produces one run and one summary rather than fifty
-dialogs. A book is never processed twice: an existing `ORIGINAL_EPUB` means it has been done.
+dialogs. A book is never processed twice: an existing `ORIGINAL_EPUB` means it has been done. And
+*Restore original* takes a repair back for good; it is not a new book that would be repaired again.
 
 *Embed referenced fonts* and *Download external resources* are forced off for automatic runs
 whatever the Polish panel says. The first scans your computer for fonts and copies them into the

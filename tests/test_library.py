@@ -1178,6 +1178,14 @@ def check_import_watcher(db, make_epub, tmp):
         pump(4)
         check('auto', not calls, 'a book with ORIGINAL_EPUB is skipped (%r)' % calls)
 
+        # --- nor is a repair the user has just taken back ---
+        watcher._seen.clear()                                  # as after a restart of calibre
+        db.restore_original_format(new_id, 'ORIGINAL_EPUB')
+        pump(2)
+        check('auto', not calls and 'ORIGINAL_EPUB' not in db.formats(new_id),
+              'Restore original is not undone (%r)' % calls)
+        calls[:] = []
+
         # --- the thread that brings the events never waits for this one ---
         # calibre waits for that thread when it closes a library, and would wait for ever.
         def event(book_id):

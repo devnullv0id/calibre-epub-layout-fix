@@ -132,6 +132,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   polish or beautify changed. An upgrade to EPUB 3 alone is still no reason to replace a book.
 - With automatic fixing on, calibre could hang when it was closed or switched to another library just
   after a book had been added.
+- With automatic fixing on, *Restore original* did not last: the plugin took the restored EPUB for a
+  new one and repaired it again a few seconds later, unless it had seen the book since calibre was
+  started. It leaves such a book alone now.
 
 ### Added
 

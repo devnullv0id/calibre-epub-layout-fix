@@ -119,6 +119,11 @@ class ImportWatcher(object):
                 book_id, fmt = event_data[0], event_data[1]
                 if (fmt or '').upper() != 'EPUB':
                     return
+            elif name == 'formats_removed':
+                for book_id, fmts in event_data[0].items():
+                    if 'ORIGINAL_EPUB' in fmts:
+                        self._to_gui(db, book_id, restored=True)
+                return
             else:
                 return
             if book_id in self._suppressed or book_id in self._seen:
@@ -127,9 +132,15 @@ class ImportWatcher(object):
         except Exception:                                      # noqa: BLE001 - a listener that
             pass                                               # raises is dropped by calibre
 
-    def _book_touched(self, db, book_id):
+    def _book_touched(self, db, book_id, restored=False):
         """GUI thread. Collect, and restart the settle timer."""
         if db is not self.db:                                  # from a library closed meanwhile
+            return
+        if restored:
+            # Restore original adds the EPUB again and then removes the backup. The user does not
+            # want this repair, so it must not come back by itself.
+            self._pending.discard(book_id)
+            self._seen.add(book_id)
             return
         if book_id in self._suppressed or book_id in self._seen:
             return
