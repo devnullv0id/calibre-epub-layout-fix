@@ -761,6 +761,10 @@ def _check_library(lib, books, root):
           % (code, out.splitlines()[-1]))
     code, out = run(['--library', lib, '--ids', str(ids['Anchors']), '--report'])
     check('library', 'Anchors' in out and 'Cover' not in out, '--ids selects exactly that book')
+    code, out = run(['--library', lib, '--ids', '4711'])
+    check('library', code == 1 and 'no such book' in out,
+          'an id that does not exist is a failure (exit %s): %s'
+          % (code, out.strip().splitlines()[0]))
 
     code, out = run(['--library', lib, '--all'])
     check('library', code == 0, 'the real run completes (exit %s)' % code)

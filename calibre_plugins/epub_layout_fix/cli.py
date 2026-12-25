@@ -507,6 +507,8 @@ def process_library(opts, ctx, out):
 
 
 def _one_book(db, book_id, ctx, opts, out):
+    if not db.has_id(book_id):
+        return _failed('#%s' % book_id, 'no such book in the library', book_id=book_id)
     fmts = {f.upper() for f in (db.formats(book_id) or ())}
     title = db.field_for('title', book_id) or str(book_id)
     label = '%s (#%d)' % (title, book_id)

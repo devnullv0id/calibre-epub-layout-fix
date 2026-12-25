@@ -178,6 +178,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--from-format` did nothing without `--convert`, nor for files, `--search` did nothing beside `--ids`,
   and neither they nor `--all` did anything without a `--library`. Each of these is an error now, like
   the other combinations that cannot work.
+- An id for `--ids` that is not in the library was skipped as a book without an EPUB. It is reported as
+  failed now.
 - With `--json`, what calibre itself had to say about a book went to stdout as well, in front of the
   JSON: with `-vv`, or if a book was damaged. It goes to stderr now.
 - With `--backup`, nothing said that a `.bak` from an earlier run was kept and the present version of
