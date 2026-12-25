@@ -178,6 +178,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--from-format` did nothing without `--convert`, nor for files, `--search` did nothing beside `--ids`,
   and neither they nor `--all` did anything without a `--library`. Each of these is an error now, like
   the other combinations that cannot work.
+- With `--polish` or `--beautify`, every run wrote every book again, because calibre packs an EPUB 3
+  with the current time. A book they do not change is left alone now, and the line about a rewritten
+  book only names what has changed it.
 - With `--recursive` and an `--output-dir` inside the searched folder, the second run took the results
   of the first for books and reported each of them as failed.
 - If a folder has a book in several formats but not as EPUB, `--convert` converted the first of them

@@ -279,9 +279,9 @@ worth having without them. Such a stage is named on a `WARN` line and counted at
 Three behaviours differ from the buttons. Books are processed on a copy that replaces the original
 only once every stage has succeeded, so an interrupted run leaves nothing half-written. A result is
 kept when the fix changed something, when a conversion produced a book that did not exist before,
-or when `--polish` or `--beautify` was named; what they change by the settings saved in calibre is
-no reason to replace a book. And polish runs without *Embed referenced fonts* or *Download external
-resources*, which reach off the machine.
+or when `--polish` or `--beautify` was named and changed something; what they change by the settings
+saved in calibre is no reason to replace a book. And polish runs without *Embed referenced fonts* or
+*Download external resources*, which reach off the machine.
 
 ## Undo
 

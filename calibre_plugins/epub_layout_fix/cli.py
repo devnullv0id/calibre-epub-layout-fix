@@ -13,16 +13,13 @@ Books are always processed on a copy, which takes the place of the original in o
 stage has succeeded, so an interrupted run cannot leave a half-polished or half-written file behind.
 
 A result is kept when the layout fix changed something, when a conversion produced a book that did
-not exist before, or when a rewriting stage was asked for by name (``--polish``, ``--beautify``).
-Not merely because a stage touched the bytes: polish rewrites a book every time it runs, and a
-command line that wrote every book on every pass would churn a library forever - and, worse,
-replace each book's ``ORIGINAL_EPUB`` with the previous run's output until the real original was
-gone.
+not exist before, or when a stage that was asked for by name (``--polish``, ``--beautify``) changed
+something. Not merely because the bytes differ: calibre packs every EPUB 3 with the current time, and
+a command line that wrote every book on every pass would churn a library forever.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -331,31 +328,15 @@ def _put(source, target):
             os.remove(copy)
 
 
-def _digest(path):
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for block in iter(lambda: f.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
-
-
-def _worth_keeping(result, converting, work, before, ctx):
+def _worth_keeping(result, ctx):
     """Is there an output here that should replace what was there before?
 
-    Byte-difference alone is not the test. calibre's polish rewrites a book every time it runs,
-    so a command line keying off the bytes would rewrite every book on every pass - and in a
-    library that means ``save_original_format`` replacing the pristine ``ORIGINAL_EPUB`` with the
-    last run's output, over and over, until the real original is gone. Measured: three passes left
-    ``ORIGINAL_EPUB`` holding the output of pass two.
-
-    So the reasons to keep something are the deliberate ones: the layout fix did something, or the
-    book did not exist until this run converted it, or the user named a stage whose whole purpose
-    is to rewrite. Even then the bytes still have to differ, so a polish that changed nothing does
-    not cost the book its original.
+    The reasons to keep something are the deliberate ones: the layout fix did something, or the book
+    did not exist until this run converted it, or the user named a stage whose whole purpose is to
+    rewrite and it did. What a stage changes only because it is switched on in calibre is preparation
+    for the fix, and with nothing to fix it is no reason to replace a book.
     """
-    if not (converting or result.get('changed') or ctx['keep_rewrites']):
-        return False
-    return bool(converting or (os.path.exists(work) and _digest(work) != before))
+    return bool(result.get('changed') or ctx['keep'].intersection(result['rewritten_by']))
 
 
 def _log_for(opts):
@@ -443,16 +424,11 @@ def _one_file(path, ctx, opts, out, claimed, epubs):
     tmpdir = tempfile.mkdtemp(prefix='eplf-cli-')
     work = os.path.join(tmpdir, base)
     try:
-        before = None
-        if converting:
-            job_convert_from = path
-        else:
+        if not converting:
             shutil.copy2(path, work)
-            before = _digest(work)
-            job_convert_from = None
 
         job = dict(ctx['job'], path=work, title=os.path.basename(path),
-                   convert_from=job_convert_from)
+                   convert_from=path if converting else None)
         if opts.report:
             # nothing is written, so the report reads the original rather than a copy
             job['path'] = path
@@ -462,7 +438,7 @@ def _one_file(path, ctx, opts, out, claimed, epubs):
         if opts.report or opts.dry_run or result.get('error'):
             return result
 
-        changed = _worth_keeping(result, converting, work, before, ctx)
+        changed = _worth_keeping(result, ctx)
         result['changed_on_disk'] = changed
         if changed:
             # An existing .bak is from an earlier run and is therefore closer to the original
@@ -543,10 +519,8 @@ def _one_book(db, book_id, ctx, opts, out):
             db.copy_format_to(book_id, src_fmt, src)
             job['convert_from'] = src
             job['recommendations'] = _library_metadata(db, book_id, out)
-            before = None
         else:
             db.copy_format_to(book_id, 'EPUB', work)
-            before = _digest(work)
 
         result = run_one(job, opts, out)
         result['source'] = label
@@ -554,7 +528,7 @@ def _one_book(db, book_id, ctx, opts, out):
         if opts.report or opts.dry_run or result.get('error'):
             return result
 
-        changed = _worth_keeping(result, converting, work, before, ctx)
+        changed = _worth_keeping(result, ctx)
         result['changed_on_disk'] = changed
         if changed:
             # The same call calibre's Polish action makes, so Restore original works - but only
@@ -628,10 +602,8 @@ def _describe(result):
 
 
 def _stages(result):
-    """Which pipeline stages ran, for the line about a book the layout fix left alone."""
-    names = [jobs.STAGE_NAMES[s[0]] for s in result.get('steps', ())
-             if s[0] in jobs.STAGE_NAMES and s[1]]
-    return ', '.join(names) or 'the pipeline'
+    """What has rewritten a book, for the line about one the layout fix left alone."""
+    return ', '.join(jobs.STAGE_NAMES[stage] for stage in result['rewritten_by'])
 
 
 def _emit(result, opts, out, n=None, total=None):
@@ -667,8 +639,8 @@ def _emit(result, opts, out, n=None, total=None):
         out.write('%s  ok  %s: %s - %s%s\n'
                   % (tag, result['source'], verb, _describe(result), where))
     elif result.get('changed_on_disk'):
-        # the layout was already sound, but converting, polishing, upgrading or beautifying
-        # still rewrote the book, and that output is worth keeping
+        # the layout was already sound, but converting, polishing or beautifying still rewrote
+        # the book, and that output is worth keeping
         out.write('%s  ok  %s: no layout changes; rewritten by %s%s\n'
                   % (tag, result['source'], _stages(result), where))
     else:
@@ -779,7 +751,7 @@ def main(argv=None, out=None):
             'dry_run': bool(opts.dry_run),
         },
         # asked for by name on this run, so its output is the point rather than preparation
-        'keep_rewrites': opts.polish is True or opts.beautify is True,
+        'keep': {stage for stage in ('convert', 'polish', 'beautify') if getattr(opts, stage)},
     }
 
     try:

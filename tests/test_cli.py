@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -324,6 +325,15 @@ def check_fix_in_place(tmp):
     check('fix', digest(plain) != settled,
           '--beautify keeps its output on a book needing no layout repair: %s'
           % out.strip().splitlines()[0])
+    check('fix', 'rewritten by beautifying' in out and 'upgrade' not in out,
+          'and says what has changed the book')
+
+    # that does not make the next run a change as well. calibre packs every EPUB 3 with the time.
+    settled = digest(plain)
+    time.sleep(1.1)
+    code, out = run(['--beautify', plain])
+    check('fix', digest(plain) == settled and 'nothing to do' in out,
+          'a book that is beautified already is left alone: %s' % out.strip().splitlines()[0])
 
 
 def check_swap(tmp):
