@@ -59,6 +59,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Working links were removed as dead when the file name contained `&`, which a link has to spell
   `&amp;`, or when link and file name differed only in case or in how an accent is composed. Links
   are now decoded before the file is looked up, and such a difference no longer counts as missing.
+  Neither do spaces around the link, or a path that climbs above the root of the book, which every
+  browser resolves.
 - A rebuilt page with `&` in its file name was not marked with `properties="svg"` in the manifest,
   which makes an EPUB 3 invalid.
 

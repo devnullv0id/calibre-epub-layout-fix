@@ -81,7 +81,7 @@ def unresolved_refs(path):
                     re.finditer(r'(?:^|[^:\w])(href|src)\s*=\s*"([^"]+)"', t)]
             refs += [m.group(1) for m in re.finditer(r'xlink:href\s*=\s*"([^"]+)"', t)]
             for val in refs:
-                if val.startswith('#') or re.match(r'^[a-z][a-z0-9+.-]*:', val, re.I):
+                if val.startswith('#') or re.match(r'\s*[a-z][a-z0-9+.-]*:', val, re.I):
                     continue
                 tgt = fixer.resolve_path(n, html.unescape(val))
                 if tgt and same_name(tgt) not in names:
@@ -113,7 +113,7 @@ def dangling_fragments(path):
                     re.finditer(r'(?:^|[^:\w])(href|src)\s*=\s*"([^"]+)"', t)]
             refs += [m.group(1) for m in re.finditer(r'xlink:href\s*=\s*"([^"]+)"', t)]
             for val in refs:
-                if '#' not in val or re.match(r'^[a-z][a-z0-9+.-]*:', val, re.I):
+                if '#' not in val or re.match(r'\s*[a-z][a-z0-9+.-]*:', val, re.I):
                     continue
                 target, frag = val.split('#', 1)
                 if not frag:

@@ -311,14 +311,17 @@ build("dangling.epub", {
 })
 
 # ---- 12. links to files whose names are spelled another way ----
-# "&" has to be written "&amp;" in a link, so the raw text never equals the file name. The other
-# two differ in case and in how the umlaut is composed, which many readers open regardless. Only
+# "&" has to be written "&amp;" in a link, so the raw text never equals the file name. The next two
+# differ in case and in how the umlaut is composed, which many readers open regardless. Then one
+# with spaces around it and one with a "../" too many, which count for nothing in a browser. Only
 # the last one really goes nowhere.
 build("linknames.epub", {
     "style.css": CSS,
     "p1.xhtml": page('<p>See <a href="Q&amp;A.xhtml">the questions</a>, '
                      '<a href="Chapter2.xhtml#s1">chapter two</a>, '
-                     '<a href="U\u0308bersicht.xhtml">the overview</a> '
+                     '<a href="U\u0308bersicht.xhtml">the overview</a>, '
+                     '<a href=" tel:123 ">a call</a>, <a href=" chapter2.xhtml ">more</a>, '
+                     '<a href="../../chapter2.xhtml">more still</a> '
                      'and <a href="gone.xhtml">the rest</a>.</p>'),
     "Q&A.xhtml": page('<p>Questions</p>'),
     "chapter2.xhtml": page('<p id="s1">Chapter two</p>'),

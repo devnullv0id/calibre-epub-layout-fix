@@ -407,10 +407,13 @@ def open_epub(path):
 
 
 def resolve_path(base_entry, relative):
-    """Resolve ``relative`` against ``base_entry``'s folder, returning a zip entry name."""
+    """Resolve ``relative`` against ``base_entry``'s folder, returning a zip entry name.
+
+    As in a browser, spaces around the link do not count and the root is as far up as it goes.
+    """
     if not relative:
         return None
-    rel = relative.split('#')[0].split('?')[0]
+    rel = relative.strip().split('#')[0].split('?')[0]
     if not rel or rel.startswith(('http:', 'https:', 'data:', 'mailto:')):
         return None
     try:
@@ -419,8 +422,8 @@ def resolve_path(base_entry, relative):
         pass
     if rel.startswith('/'):
         return rel.lstrip('/')
-    base = posixpath.dirname(base_entry)
-    return posixpath.normpath(posixpath.join(base, rel)).replace('\\', '/')
+    path = posixpath.join('/', posixpath.dirname(base_entry), rel)
+    return posixpath.normpath(path).replace('\\', '/').lstrip('/')
 
 
 def _same_name(name):
@@ -435,7 +438,7 @@ def is_missing(base_entry, href, names):
     A file whose name only differs in case or Unicode form counts as present: many readers open
     it, and a link that may work is not ours to remove.
     """
-    if re.match(r'^[a-z][a-z0-9+.-]*:', href, re.I):           # http:, mailto: and so on
+    if re.match(r'\s*[a-z][a-z0-9+.-]*:', href, re.I):          # http:, mailto: and so on
         return False
     target = resolve_path(base_entry, href)
     if not target or target in names:

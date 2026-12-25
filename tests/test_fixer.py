@@ -230,6 +230,10 @@ def test_links(workdir):
     check('linknames', '<a href="Chapter2.xhtml#s1">' in t, 'a name in other case is not dead')
     check('linknames', '<a href="U\u0308bersicht.xhtml">' in t,
           'an umlaut composed another way is not dead')
+    check('linknames', '<a href=" tel:123 ">' in t and '<a href=" chapter2.xhtml ">' in t,
+          'spaces around a link do not count')
+    check('linknames', '<a href="../../chapter2.xhtml">' in t,
+          'a link that climbs above the root ends up in the root')
     check('linknames', 'gone.xhtml' not in t and 'the rest' in t,
           'the link that goes nowhere is removed, its text stays')
     items = {i.get('href'): i.get('properties') for i in
