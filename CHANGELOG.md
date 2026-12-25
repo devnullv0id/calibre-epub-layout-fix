@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   working link is inside them; every other dead link leaves its text behind.
 - A dead link that became plain text lost its `id`, so every working link to that spot broke. It
   keeps its `id` or `name` now, along with its class, language and style.
+- Removing the only entry of the landmarks list left an empty `<ol>` behind, which is not valid in
+  a navigation document. The list goes with its last entry now.
 - Working links were removed as dead when the file name contained `&`, which a link has to spell
   `&amp;`, or when link and file name differed only in case or in how an accent is composed. Links
   are now decoded before the file is looked up, and such a difference no longer counts as missing.

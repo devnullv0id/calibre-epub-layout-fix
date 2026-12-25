@@ -1231,17 +1231,25 @@ def nav_documents(zf, names, opf_name):
 
 
 def _landmark_entry(link, working):
-    """The ``<li>`` that exists only for this dead landmark, or ``None`` for any other link.
+    """What exists only for this dead landmark, or ``None`` for any other link.
 
-    ``working`` are the page's links that do lead somewhere; an entry holding one of them stays.
+    That is the ``<li>``, or the list and in the end the whole ``<nav>`` if no other entry is left
+    in it, since a list may not be empty. ``working`` are the page's links that do lead somewhere;
+    nothing that holds one of them goes.
     """
     nav, item = link.around('nav'), link.around('li')
     if nav is None or 'landmarks' not in nav.attributes.get('epub:type', '').split():
         return None
-    if item is None or item.start < nav.start or item.end < link.end:
+    if item is None or not nav.start < item.start < link.end <= item.end <= nav.end:
         return None
-    if any(item.start < el.start < item.end for el in working):
+
+    def needed(el):
+        return any(el.start < other.start < el.end for other in working)
+
+    if needed(item):
         return None
+    while item is not nav and not needed(item.parent):
+        item = item.parent
     return item
 
 

@@ -352,6 +352,21 @@ build("notes.epub", {
                                ("css", "style.css", "text/css")], ["p1", "p2"]),
 })
 
+# ---- 14. a landmarks list that has nothing but the deleted cover in it ----
+# An empty <ol> is not valid in a navigation document, so the list has to go with its last entry.
+build("onlylandmark.epub", {
+    "style.css": CSS,
+    "p1.xhtml": page('<p>Chapter one.</p>'),
+    "nav.xhtml": epub_page('<nav epub:type="toc"><ol>\n'
+                           '  <li><a href="p1.xhtml">Chapter One</a></li>\n</ol></nav>\n'
+                           '<nav epub:type="landmarks" hidden="hidden"><h2>Guide</h2><ol>\n'
+                           '  <li><a epub:type="cover" href="c0.xhtml">Cover</a></li>\n'
+                           '</ol></nav>'),
+    "content.opf": opf("3.0", [("nav", "nav.xhtml", "application/xhtml+xml", "nav"),
+                               ("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css")], ["p1"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

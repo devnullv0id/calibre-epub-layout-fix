@@ -237,6 +237,22 @@ def test_links(workdir):
     check('landmarks', dropped == ['gone.xhtml'] and 'href="p1.xhtml">Start</a>' in t,
           'a dead landmark leaves the entries below it alone: %s' % t)
 
+    # ---- a list that loses its last entry goes with it ----
+    _res, z = fixed(workdir, 'onlylandmark')
+    t = page(z, 'nav.xhtml')
+    check('landmarks', 'landmarks' not in t and 'Guide' not in t,
+          'the landmarks go with their only entry, heading and all')
+    check('landmarks', '<nav epub:type="toc">' in t and 'href="p1.xhtml">Chapter One</a>' in t,
+          'the table of contents is not touched')
+
+    t, _dropped = fixer.repair_nav_links(
+        '<nav epub:type="landmarks"><ol><li><a epub:type="bodymatter" href="p1.xhtml">Start</a>'
+        '<ol><li><a epub:type="cover" href="gone.xhtml">Cover</a></li></ol></li></ol></nav>',
+        'nav.xhtml', ['nav.xhtml', 'p1.xhtml'])
+    check('landmarks', t == '<nav epub:type="landmarks"><ol><li>'
+          '<a epub:type="bodymatter" href="p1.xhtml">Start</a></li></ol></nav>',
+          'a nested list goes with its last entry as well: %s' % t)
+
 
 # ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
