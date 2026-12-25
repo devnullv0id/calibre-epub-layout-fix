@@ -89,6 +89,8 @@ book looks are corrected after the layout fixes:
 - entries in the stylesheets that are meant for certain readers, such as `adobe-hyphenate`: they stay,
   and a comment tells Check book that they are intended. It does not list any other unknown entry
   below that comment either
+- what has no effect in the stylesheets: empty rules, colours that are none, such as `#fffff`, a
+  `font-size` that a `font` below it sets again, and entries that are twice in a rule
 - entries of the manifest, the reading order and the cover that lead nowhere or are there twice
 - a cover at the start of the book that readers are told to skip (`linear="no"`)
 - a book without an identifier

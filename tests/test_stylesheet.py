@@ -99,6 +99,9 @@ def check_missing_files():
 #: The names calibre's check of stylesheets has for what it finds
 FALLBACK, TWICE = 'font-family-no-missing-generic-family-keyword', 'font-family-no-duplicate-names'
 UNKNOWN = 'property-no-unknown'
+DOUBLED = 'declaration-block-no-duplicate-properties'
+OVERRIDDEN = 'declaration-block-no-shorthand-property-overrides'
+COLOR, EMPTY = 'color-no-invalid-hex', 'block-no-empty'
 
 #: What the fonts of the book are like
 FONTS = {'a': 'serif', 'b': 'sans-serif', 'old type': 'monospace', 'c italic': 'serif'}
@@ -162,10 +165,84 @@ def check_intended():
     check('intended', stylesheet.tidied(css, {}), (css, {}, {}), 'a mistake is not intended')
 
 
+def check_effect():
+    print('\n=== what has no effect in a rule ===')
+    for before, after, corrected, why in (
+            ('p { top: 1px; color: red; top: 1px }', 'p { color: red; top: 1px }', {DOUBLED: 1},
+             'an entry that is there twice is there once'),
+            ('p { color: red !important; top: 0; color: red }', 'p { color: red !important; top: 0 }',
+             {DOUBLED: 1}, 'and it is the one that counts'),
+            ('p { margin: -1em 2%; color: #fff; top: 0; color: rgb(0, 9, 99); margin: -.5em 0 }',
+             'p { top: 0; color: rgb(0, 9, 99); margin: -.5em 0 }', {DOUBLED: 2},
+             'the first of two values goes if they only differ in a number or a colour'),
+            ('p { width: 1em; top: 0; width: 5% } a { width: 0; top: 0; width: 1em }',
+             'p { top: 0; width: 1em; width: 5% } a { top: 0; width: 0; width: 1em }', {DOUBLED: 2},
+             'but not if they are of another kind'),
+            ('sup {\n  vertical-align: super;\n  font-size: .6em;\n  vertical-align: 35%;\n}',
+             'sup {\n  font-size: .6em;\n  vertical-align: super;\n  vertical-align: 35%;\n}',
+             {DOUBLED: 1}, 'a reader may not know the second value, so the first stays beside it'),
+            ('p { font-style: normal; font-size: 1em; line-height: 1; font-style: italic; top: 0;'
+             ' font-style: oblique }',
+             'p { font-size: 1em; line-height: 1; top: 0; font-style: normal; font-style: italic;'
+             ' font-style: oblique }', {DOUBLED: 2}, 'also if there are three'),
+            ('p { font-size: 1em; color: red; font: inherit }', 'p { color: red; font: inherit }',
+             {OVERRIDDEN: 1}, 'what the short form sets again goes'),
+            ('p { font-weight: 700; line-height: 1; font: bold 160%/75% A B, serif; line-height: 2 }',
+             'p { font: bold 160%/75% A B, serif; line-height: 2 }', {OVERRIDDEN: 2},
+             'but not what comes after it'),
+            ('p { margin-top: 1em; margin: 0 auto !important; padding-left: 1em; padding: 1px 2% }',
+             'p { margin: 0 auto !important; padding: 1px 2% }', {OVERRIDDEN: 2}, 'whatever that is'),
+            ('p { color: #fffff; top: 0 } a { border: 1px solid #12 } b { top: 0 }',
+             'p { top: 0 } b { top: 0 }', {COLOR: 2}, 'a colour that is none goes with its entry'),
+            ('p { } @media print {\n}\n/* links */ a { }\nb { top: 0 }',
+             '\n/* links */\nb { top: 0 }', {EMPTY: 3}, 'and an empty rule does, but no comment')):
+        check('effect', stylesheet.tidied(before, {}), (after, corrected, {}), why)
+    for css, left, why in (
+            ('p { width: 1em; width: 1rem; color: #fff; '
+             'background: url(#a) #1234 #123456 #12345678 }', {}, 'nothing to correct'),
+            ('p { /* nothing yet */ } @layer a { }', {}, 'nor here'),
+            ('p { background: url(a.png); background-color: red; background: none }', {DOUBLED: 1},
+             'something in between counts as well'),
+            ('p { margin-top: 1em; margin: 0 calc(1em + 2px) } '
+             'a { font-size: 2em; font: 1rem A, serif }',
+             {OVERRIDDEN: 2}, 'not every reader knows the value of the short form'),
+            ('p { font-size: 1em !important; font: inherit }', {OVERRIDDEN: 1},
+             'the short form does not count'),
+            ('p { --A: 1px; top: 0; --a: 2px; --b: #12 }', {},
+             'the names of variables are their own')):
+        check('effect', stylesheet.tidied(css, {}), (css, {}, left), 'a rule stays as it is: ' + why)
+    for one, others in (
+            ('break-before', '-webkit-column-break-before page-break-before'),
+            ('-epub-hyphens', 'adobe-hyphenate'), ('columns', 'oeb-column-number column-width'),
+            ('gap', 'row-gap grid-column-gap'), ('place-items', 'align-items justify-items'),
+            ('inset', 'top left'), ('overflow-wrap', 'word-wrap'), ('inline-size', 'width height'),
+            ('min-width', 'min-block-size'), ('vertical-align', 'baseline-shift'),
+            ('white-space', 'text-wrap'), ('border', 'border-left-color'),
+            ('-webkit-margin-start', 'margin-left')):
+        for other in others.split():
+            css = 'p { /* stylelint-disable */ %s: a; %s: b; %s: c }'
+            check('effect', stylesheet.tidied(css % (one, other, one), {}),
+                  (css % (one, other, one), {}, {DOUBLED: 1}),
+                  '%s can set the same as %s' % (other, one))
+    for names in ('top left', 'width height', 'max-width max-height', 'margin-top margin-left',
+                  'float clear'):
+        one, other = names.split()
+        check('effect', stylesheet.tidied('p { %s: a; %s: b; %s: c }' % (one, other, one), {}),
+              ('p { %s: b; %s: a; %s: c }' % (other, one, one), {DOUBLED: 1}, {}),
+              '%s does not set %s' % (other, one))
+    css = 'p { top: 0; margin-top: 1em; margin-top: 1em; margin: 2vw }'
+    check('effect', stylesheet.tidied(css, {}),
+          ('p { top: 0; margin-top: 1em; margin: 2vw }', {DOUBLED: 1}, {OVERRIDDEN: 1}),
+          'only what is still there is left')
+    check('effect', stylesheet.tidied('p { font: 1rem A, serif; font-size: 2em; font: inherit }', {}),
+          ('p { font: 1rem A, serif; font: inherit }', {OVERRIDDEN: 1}, {}), 'and nothing else')
+
+
 def main():
     check_missing_files()
     check_fonts()
     check_intended()
+    check_effect()
     print('\n%d checks, %d failures' % (CHECKS[0], len(FAILURES)))
     for f in FAILURES:
         print('   !!', f)

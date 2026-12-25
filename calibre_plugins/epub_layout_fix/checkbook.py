@@ -298,8 +298,11 @@ def _change_styles(container, name, change):
             return False
         new = change(css)
         if new != css:
-            with container.open(name, 'wb') as f:
-                f.write(new.encode('utf-8'))
+            if new.strip():
+                with container.open(name, 'wb') as f:
+                    f.write(new.encode('utf-8'))
+            else:
+                container.remove_item(name)
             changed = True
     elif container.mime_map[name] in OEB_DOCS:
         for el in container.parsed(name).xpath('//*[local-name()="style" and text()]'):
@@ -309,7 +312,7 @@ def _change_styles(container, name, change):
                 if not new.strip():
                     extract(el)
                 changed = True
-        for el in container.parsed(name).xpath('//*[@style]'):
+        for el in container.parsed(name).xpath('//*[@style != ""]'):
             css = 'a{%s}' % el.get('style')
             new = change(css)
             if new != css:
@@ -324,6 +327,7 @@ def _change_styles(container, name, change):
 
 def _stylesheets(container):
     """Correct the stylesheets. -> ``(corrected, left)``"""
+    from calibre.ebooks.oeb.polish.check.links import check_links
     from calibre_plugins.epub_layout_fix.stylesheet import tidied
 
     fonts, corrected, left = _font_kinds(container), Counter(), Counter()
@@ -334,8 +338,13 @@ def _stylesheets(container):
         left.update(not_done)
         return css
 
-    for name in list(container.mime_map):
+    names = list(container.mime_map)
+    for name in names:
         _change_styles(container, name, change)
+    if len(names) > len(container.mime_map):
+        # a stylesheet that had nothing else in it is gone
+        _missing_files(container, [e for e in check_links(container)
+                                   if type(e).__name__ == 'DanglingLink'])
     return corrected, left
 
 
@@ -591,6 +600,10 @@ CORRECTIONS = {
 
 #: What is corrected in the stylesheets, by the name that calibre's check has for it
 STYLE_ERRORS = {
+    'block-no-empty': _('Empty rule'),
+    'color-no-invalid-hex': _('Invalid colour'),
+    'declaration-block-no-duplicate-properties': _('Duplicate property in a rule'),
+    'declaration-block-no-shorthand-property-overrides': _('Property that a later one overrides'),
     'font-family-no-duplicate-names': _('Duplicate font in a list'),
     'font-family-no-missing-generic-family-keyword': _('Font without a fallback'),
     'property-no-unknown': _('Entry for certain readers, marked as intended'),

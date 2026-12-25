@@ -464,16 +464,20 @@ def styled(tmp):
                 for name in fonts)
             + 'p { font-family: "Liberation Serif" }\nh1 { font: bold 2em Arial, Liberation Sans }\n'
               '.far { font-family: Georgia; colour: red }\nh1, h2 { adobe-hyphenate: none }\n'
-              'code { adobe-hyphenate: none }\n',
+              'code { adobe-hyphenate: none }\n.nothing { }\n.none { color: #ff }\n'
+              '.twice { top: 0; color: red; top: 0 }\n.over { font-size: 2em; font: inherit }\n',
+            'idle.css': '.idle { }\n',
             'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
                                    '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
             'p1.xhtml': page('<h1>One</h1>\n<p class="far">Far</p>\n<p style="font-family: '
                              '&quot;Liberation Sans&quot;; adobe-hyphenate: none">and <code>near'
-                             '</code>.</p>',
-                             '<style>code { font-family: "liberation mono" }</style>'),
+                             '</code>.</p>\n<p style=" ">There <i style="">is</i> more.</p>',
+                             '<style>code { font-family: "liberation mono" }</style>'
+                             '<link rel="stylesheet" type="text/css" href="idle.css"/>'),
             'content.opf': opf('3.0', [('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
                                        ('p1', 'p1.xhtml', 'application/xhtml+xml'),
-                                       ('css', 'style.css', 'text/css')]
+                                       ('css', 'style.css', 'text/css'),
+                                       ('idle', 'idle.css', 'text/css')]
                                + [(name, name + '.ttf', 'application/vnd.ms-opentype')
                                   for name in fonts], ['p1'])})),
         os.path.join(tmp, 'styled.epub'))
@@ -483,7 +487,7 @@ def check_styles(tmp):
     print('\n=== the stylesheets ===')
     book = styled(tmp)
     before = findings(book)
-    check('before', before == {'CSSError': 9}, 'errors in the stylesheets: %s' % dict(before))
+    check('before', before == {'CSSError': 15}, 'errors in the stylesheets: %s' % dict(before))
     res = process(book)
     after, files = findings(book), content(book)
     css, page = files['style.css'].decode(), files['p1.xhtml'].decode()
@@ -498,7 +502,11 @@ def check_styles(tmp):
           'the one that is not in the book is left: %s' % res['left'])
     check('styles', css.count('adobe-hyphenate: none') == 2 and css.count('/* stylelint') == 1
           and 'adobe-hyphenate: none' in page, 'what is there for certain readers stays, and works')
-    check('styles', sum(res['corrected'].values()) == 7,
+    check('styles', css.endswith('.twice { color: red; top: 0 }\n.over { font: inherit }\n')
+          and '<p>There <i style="">is' in page, 'what has no effect is gone: %s, %s' % (css, page))
+    check('styles', 'idle.css' not in files and 'idle.css' not in page,
+          'and so is a stylesheet with nothing else in it: %s' % sorted(files))
+    check('styles', sum(res['corrected'].values()) == 13,
           'the rest is counted: %s' % res['corrected'])
     check('styles', not process(book)['rewritten_by'], 'another run has nothing to do')
 

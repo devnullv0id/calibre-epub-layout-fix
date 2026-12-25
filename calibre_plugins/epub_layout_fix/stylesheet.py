@@ -44,6 +44,33 @@ _GENERIC = frozenset((
     'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif',
     'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'inherit', 'initial', 'unset', 'revert',
     'revert-layer'))
+_LENGTH = r'[-+]?(?:[\d.]+(?:px|pt|pc|em|ex|cm|mm|in|%)|0)'
+_NAME = r'(?:%s|-?[a-z_][-\w]*(?:\s+-?[a-z_][-\w]*)*)' % _STRING
+#: Properties that set others as well, and the values of them that every reader understands
+_SHORT_FORMS = {name: re.compile(r'\s*(?:inherit|%s)\s*' % values, _FLAGS) for name, values in (
+    ('font', r'(?:(?:normal|italic|oblique|small-caps|bold|bolder|lighter|[1-9]00)\s+)*(?:{0}|{1})'
+             r'(?:\s*/\s*(?:normal|{0}|[\d.]+))?(?:\s+|(?=["\'])){2}(?:\s*,\s*{2})*'.format(
+                 _LENGTH, _SIZE, _NAME)),
+    ('margin', r'(?:%s|auto)(?:\s+(?:%s|auto)){0,3}' % (_LENGTH, _LENGTH)),
+    ('padding', r'%s(?:\s+%s){0,3}' % (_LENGTH, _LENGTH)))}
+#: Properties that set one thing each, and no two of them the same
+_SINGLE_RE = re.compile(r'line-height|font-(?:style|variant|weight|stretch|size|family)'
+                        r'|(?:margin-|padding-)?(?:top|right|bottom|left)'
+                        r'|(?:min-|max-)?(?:width|height)'
+                        r'|text-(?:align|indent|transform|decoration)')
+#: The first words of properties that can set the same although they begin with another word
+_KIN = {word: words.split()[0] for words in (
+    'align justify place', 'baseline alignment vertical', 'font line', 'hyphens adobe',
+    'overflow word', 'text white', 'inset top right bottom left',
+    'size width height inline block logical',
+    'break page column columns gap row grid oeb') for word in words.split()}
+_NUMBER_RE = re.compile(r'(-?)(?:\d+(?:\.\d+)?|\.\d+)(?:px|pt|pc|em|ex|cm|mm|in|(%))', _FLAGS)
+_COLOR_RE = re.compile(r'#(?:[0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-z])'
+                       r'|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)', _FLAGS)
+#: What can have anything in it
+_OPAQUE_RE = re.compile('|'.join((_COMMENT, _STRING, _URL)), _FLAGS)
+_NO_COLOR_RE = re.compile(
+    r'(?<![^\s,(])#(?!(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})(?![0-9a-z]))[0-9a-z]', _FLAGS)
 #: Properties that calibre's check does not know, but that some readers do
 _INTENDED_RE = re.compile(r'(?:adobe|oeb)-|text-wrap-(?:mode|style)$')
 
@@ -59,7 +86,8 @@ class _Declaration:
     def __init__(self, text):
         found = _DECLARATION_RE.fullmatch(text)
         self.lead, name, self.value, self.end = found.groups() if found else (text, '', '', '')
-        self.name = name.lower()
+        self.name = name if name.startswith('--') else name.lower()
+        self.important = '!' in self.end
 
     def __str__(self):
         return self.lead + self.value + self.end
@@ -245,6 +273,100 @@ def _list_fonts(declaration, fonts, corrected, left):
     declaration.value = before + ','.join(parts)
 
 
+def _related(one, other):
+    """Whether two properties can set the same thing, so that it counts which of them comes last"""
+    one, other = [re.sub(r'^-[a-z]+-', '', name) for name in (one, other)]
+    if one == other or one.startswith(other + '-') or other.startswith(one + '-'):
+        return True
+    if _SINGLE_RE.fullmatch(one) and _SINGLE_RE.fullmatch(other):
+        return False
+    one, other = [_KIN.get(word, word) for word in (one.split('-')[0], other.split('-')[0])]
+    return one == other or 'all' in (one, other)
+
+
+def _outdone(value, later):
+    """Whether every reader that understands a value understands the later one as well. So it is if
+    they are the same but for a number or a colour."""
+    one, other = [_COLOR_RE.sub('#', text).split() for text in (value, later)]
+    for word, its in zip(one, other):
+        number, same = _NUMBER_RE.fullmatch(word), _NUMBER_RE.fullmatch(its)
+        if word != its and not (number and (its == '0' or same and same.groups() == number.groups())):
+            return False
+    return len(one) == len(other)
+
+
+def _idle(earlier, later):
+    """The one of two entries for the same elements that has no effect in any reader, if any"""
+    strong, weak = (earlier, later) if earlier.important > later.important else (later, earlier)
+    if strong.name == weak.name:
+        idle = _outdone(weak.value, strong.value)
+    else:
+        idle = (strong.name in _SHORT_FORMS and _SHORT_FORMS[strong.name].fullmatch(strong.value)
+                and _SINGLE_RE.fullmatch(weak.name) and _related(weak.name, strong.name))
+    return weak if idle else None
+
+
+def _effective(declarations, corrected, left):
+    """Leave out what has no effect in a rule: readers ignore it, or a short form after it sets the
+    same once more."""
+    kept = []
+    for one in declarations:
+        if '#' in one.value and one.name[:2] != '--' and _NO_COLOR_RE.search(
+                _OPAQUE_RE.sub(' ', one.value)):
+            corrected['color-no-invalid-hex'] += 1
+        else:
+            kept.append(one)
+    for short in [d for d in kept if d.name in _SHORT_FORMS]:
+        for one in kept[:kept.index(short)]:
+            if not _SINGLE_RE.fullmatch(one.name) or not _related(one.name, short.name):
+                continue
+            idle = _idle(one, short) is one
+            (corrected if idle else left)['declaration-block-no-shorthand-property-overrides'] += 1
+            if idle:
+                kept.remove(one)
+    return kept
+
+
+def _side_by_side(declarations, corrected, left):
+    """Put what a rule says about the same property in one place, as a reader takes the last value
+    that it understands. What never has an effect goes."""
+    kept, todo = declarations[:], declarations[:]
+    while todo:
+        one = todo.pop()
+        later = kept[kept.index(one) + 1:]
+        others = [d for d in later if d.name == one.name]
+        if not one.name or not others:
+            continue
+        between = [d for d in later[:later.index(others[0])] if d.name]
+        # two that are next to each other are in order, unless they are the same
+        idle = next((d for d in (_idle(one, d) for d in others if between
+                                 or d.value.strip() == one.value.strip()) if d), None)
+        if idle:
+            kept.remove(idle)
+            if idle is not one:
+                todo.append(one)
+        elif any(_related(one.name, d.name) for d in between):
+            left['declaration-block-no-duplicate-properties'] += 1
+            continue
+        elif between:
+            kept.remove(one)
+            kept.insert(kept.index(others[0]), one)
+        else:
+            continue
+        corrected['declaration-block-no-duplicate-properties'] += 1
+    return kept
+
+
+def _settled(declarations, corrected, left):
+    """Do both until there is nothing more to do, as each can settle something for the other."""
+    before = None
+    while before != declarations:
+        before, still = declarations, Counter()
+        declarations = _side_by_side(_effective(declarations, corrected, still), corrected, still)
+    left.update(still)
+    return declarations
+
+
 def _marked(css, corrected):
     """Say in a comment that what is there for certain readers is intended. It is for everything from
     there to the end of the stylesheet, so there is one in front of the first of them."""
@@ -273,11 +395,18 @@ def tidied(css, fonts):
     corrected, left = Counter(), Counter()
 
     def correct(rule):
-        if not rule.kind and rule.body is not None:
-            declarations = rule.declarations()
-            for declaration in declarations:
-                _list_fonts(declaration, fonts, corrected, left)
-            rule.keep(declarations, declarations)
-        return True
+        if rule.body is None:
+            return True
+        if not rule.body.strip() and rule.kind in ('', '@media', '@supports', '@font-face', '@page'):
+            corrected['block-no-empty'] += 1
+            return False
+        if rule.kind:
+            return True
+        declarations = rule.declarations()
+        kept = _settled(declarations, corrected, left)
+        for declaration in kept:
+            _list_fonts(declaration, fonts, corrected, left)
+        rule.keep(declarations, kept)
+        return any(d.name for d in kept) or not any(d.name for d in declarations)
 
     return _marked(_corrected(css, correct), corrected), +corrected, +left
