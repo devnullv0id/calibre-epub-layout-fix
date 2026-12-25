@@ -229,7 +229,7 @@ def resolve_pipeline(opts, warnings):
 
 # -- gathering work ---------------------------------------------------------------------
 
-def collect_files(paths, recursive, warnings, extra_formats=()):
+def collect_files(paths, recursive, warnings, extra_formats=(), output_dir=None):
     """-> the files to work on, in the order they were named. Directories expand to books.
 
     A directory normally gives up its EPUBs only. ``extra_formats`` - the convertible formats,
@@ -238,6 +238,8 @@ def collect_files(paths, recursive, warnings, extra_formats=()):
 
     A file named on the command line is always taken as given: someone who types a filename has
     already decided.
+
+    ``output_dir`` can be in one of the directories. What an earlier run left there is not searched.
     """
     wanted = {'.epub'} | {'.' + f.lower() for f in extra_formats}
     found, seen = [], set()
@@ -263,8 +265,11 @@ def collect_files(paths, recursive, warnings, extra_formats=()):
     for p in paths:
         if os.path.isdir(p):
             if recursive:
-                for root, _dirs, files in os.walk(p):
+                for root, dirs, files in os.walk(p):
                     scan(root, files)
+                    if output_dir and os.path.isdir(output_dir):
+                        dirs[:] = [d for d in dirs
+                                   if not os.path.samefile(os.path.join(root, d), output_dir)]
             else:
                 scan(p, os.listdir(p))
         elif os.path.isfile(p):
@@ -756,7 +761,8 @@ def main(argv=None, out=None):
             results = process_library(opts, ctx, out)
         else:
             files = collect_files(opts.paths, opts.recursive, warnings,
-                                  jobs.SOURCE_PREFERENCE if opts.convert else ())
+                                  jobs.SOURCE_PREFERENCE if opts.convert else (),
+                                  opts.output_dir)
             if not files:
                 warnings.append('no books found')
                 # still goes through report(), so --json always produces parseable output

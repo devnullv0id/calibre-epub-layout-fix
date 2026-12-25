@@ -351,6 +351,15 @@ def check_output_dir(tmp):
     finally:
         os.chdir(here)
 
+    # a folder for the results may well be in the one with the books, where the next run finds it
+    tree = os.path.join(tmp, 'tree')
+    os.makedirs(tree)
+    shutil.copy(os.path.join(folder, 'anchors.epub'), tree)
+    for n in (1, 2):
+        code, out = run(['--recursive', '--output-dir', os.path.join(tree, 'fixed'), tree])
+        check('outdir', code == 0 and '1 book(s), 1 with layout repairs' in out,
+              'run %d works on the books, not on its own results:\n%s' % (n, out))
+
 
 def check_convert(tmp):
     print('\n=== --convert ===')

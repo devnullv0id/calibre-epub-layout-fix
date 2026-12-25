@@ -170,6 +170,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **On the command line, `--convert book.azw3` replaced a `book.epub` beside it** without a word, and
   `--backup` did not save that one. A file is not converted any more if its EPUB is there already.
 - **`--output-dir` replaced the original** if it was the folder the book is in. That is an error now.
+- With `--recursive` and an `--output-dir` inside the searched folder, the second run took the results
+  of the first for books and reported each of them as failed.
 - If a folder has a book in several formats but not as EPUB, `--convert` converted the first of them
   in the alphabet and reported every other one as failed. It takes the best one now.
 
