@@ -1,4 +1,5 @@
 """Build synthetic EPUBs covering cases the real library does not contain."""
+import functools
 import os
 import shutil
 import struct
@@ -17,6 +18,7 @@ CSS = """
 """
 
 
+@functools.lru_cache(maxsize=None)
 def png(w, h):
     def chunk(tag, data):
         c = tag + data
