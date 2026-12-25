@@ -9,6 +9,7 @@ results go back through the return value, with the caller writing to the library
 from __future__ import annotations
 
 import os
+import re
 import time
 import traceback
 import zlib
@@ -20,6 +21,10 @@ __license__ = 'GPL v3'
 #: Preference order when a book has several formats to convert from. Richer formats first: an
 #: AZW3 carries more structure than the PDF of the same book.
 SOURCE_PREFERENCE = ('KFX', 'AZW3', 'MOBI', 'AZW', 'EPUB', 'KEPUB', 'DOCX', 'FB2', 'PDF')
+
+
+#: The time in the OPF of an EPUB 3 at which it was packed
+_PACKED_AT_RE = re.compile(rb'(?<=property="dcterms:modified")[^<]*')
 
 
 def pick_source(fmts, preferred=None):
@@ -121,6 +126,19 @@ def _change_book(path, change, log=None, **kwargs):
         changed = _checksums(unpacked) != before
         container.commit(path)
     return changed
+
+
+def _content(path):
+    """What is in a book, to compare it with what is in it later, or ``None`` if it cannot be read.
+
+    Without the time in the OPF of an EPUB 3, which calibre sets whenever it packs one.
+    """
+    try:
+        with fixer.open_epub(path) as zf:
+            return {i.filename: _PACKED_AT_RE.sub(b'', zf.read(i))
+                    if i.filename.endswith('.opf') else i.CRC for i in zf.infolist()}
+    except Exception:                                          # noqa: BLE001 - the stages will say
+        return None
 
 
 def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
@@ -293,6 +311,7 @@ def process_book(path, settings, polish_ops=None, target_version='3',
 
     steps, rewritten_by = [], []
     try:
+        before = None if convert_from else _content(path)
         if convert_from:
             step(0.05, _('Converting to EPUB'))
             ok, msg = convert_to_epub(convert_from, path, recommendations, log, target_version,
@@ -331,6 +350,9 @@ def process_book(path, settings, polish_ops=None, target_version='3',
         if result.problems:
             error = _('the repaired copy did not pass the check, so nothing was saved')
         steps.append(('fix', not error, result.error or '; '.join(result.problems)))
+        # polish makes a new book jacket, for example, and beautify formats it like the old one
+        if rewritten_by and _content(path) == before:
+            rewritten_by = []
         step(1.0, _('nothing saved') if prefix else _('Done'))
         return as_dict(path, steps, result, error, rewritten_by)
     except Cancelled:

@@ -557,7 +557,9 @@ def check_saving(legacy_db, tmp):
                 ('what polish changed is', three, polish, True, 'polishing'),
                 ('but not again if it finds nothing more', three, polish, False, None),
                 ('what beautify changed is', three, {'beautify': True}, True, 'beautifying'),
-                ('but not again either', three, {'beautify': True}, False, None)):
+                ('but not again either', three, {'beautify': True}, False, None),
+                ('nor if each of the two only undoes what the other does', three,
+                 dict(polish, beautify=True), False, None)):
             for k, v in dict(off, **options).items():
                 prefs[k] = v
             before = content(book_id)
