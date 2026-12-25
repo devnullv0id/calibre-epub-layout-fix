@@ -93,8 +93,8 @@ def build(name, files, first_stored=True):
         z.writestr("META-INF/container.xml",
                    '<?xml version="1.0"?><container version="1.0" '
                    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
-                   '<rootfile full-path="content.opf" media-type="application/oebps-package+xml"/>'
-                   "</rootfiles></container>")
+                   '<rootfile full-path="%s" media-type="application/oebps-package+xml"/>'
+                   "</rootfiles></container>" % next(n for n in files if n.endswith(".opf")))
         for n, data in files.items():
             z.writestr(n, data)
     return p
@@ -812,6 +812,28 @@ build("sizes.epub", dict(sheets, **sizes, **drawings, **{
                        + [("svg%d" % i, name, "image/svg+xml") for i, name in enumerate(drawings)]
                        + [("img", "map.png", "image/png")], ["p%d" % i for i in range(len(sizes))]),
 }))
+
+# ---- 27. a book that only its package file explains ----
+# The package file is in another folder than the pages, one page is not called .xhtml, and the
+# document that names the cover is not called nav.xhtml.
+build("package.epub", {
+    "text/style.css": CSS,
+    "text/cover.png": png(1200, 1800),
+    "text/map.png": png(1200, 1800),
+    "text/front.xhtml": svg_cover,
+    "text/map.xml": page(IMAGE),
+    "text/contents.xhtml": epub_page('<nav epub:type="toc"><ol>\n'
+                                     '  <li><a href="map.xml">Map</a></li>\n</ol></nav>\n'
+                                     '<nav epub:type="landmarks"><ol>\n'
+                                     '  <li><a epub:type="cover" href="front.xhtml">Cover</a></li>\n'
+                                     '</ol></nav>'),
+    "package/book.opf": opf("3.0", [("cover", "../text/front.xhtml", "application/xhtml+xml", "svg"),
+                                    ("map", "../text/map.xml", "application/xhtml+xml"),
+                                    ("toc", "../text/contents.xhtml", "application/xhtml+xml", "nav"),
+                                    ("css", "../text/style.css", "text/css"),
+                                    ("img1", "../text/cover.png", "image/png"),
+                                    ("img2", "../text/map.png", "image/png")], ["cover", "map"]),
+})
 
 for f in sorted(os.listdir(OUT)):
     print("  built", f)

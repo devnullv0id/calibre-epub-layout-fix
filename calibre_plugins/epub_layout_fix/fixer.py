@@ -599,11 +599,9 @@ def _is_intact(zf, name):
 
 
 def find_opf(zf, names):
-    container = _text(zf, 'META-INF/container.xml')
-    if container:
-        m = re.search(r'full-path\s*=\s*"([^"]+)"', container)
-        if m and m.group(1) in names:
-            return m.group(1)
+    for el in find_elements(_text(zf, 'META-INF/container.xml') or ''):
+        if el.tag == 'rootfile' and el.attributes.get('full-path') in names:
+            return el.attributes['full-path']
     for n in names:
         if n.lower().endswith('.opf'):
             return n
@@ -611,8 +609,8 @@ def find_opf(zf, names):
 
 
 def opf_version(opf_text):
-    m = re.search(r'<package\b[^>]*\bversion\s*=\s*"([^"]+)"', opf_text or '')
-    return m.group(1) if m else '2.0'
+    package = next((el for el in find_elements(opf_text or '') if el.tag == 'package'), None)
+    return package.attributes.get('version', '2.0') if package else '2.0'
 
 
 def epub_version(path):
@@ -637,6 +635,12 @@ def is_epub3(path):
     return bool(v and v.startswith('3'))
 
 
+def _manifest(zf, opf_name):
+    """The ``<item>`` elements of the package file."""
+    opf = _text(zf, opf_name) if opf_name else None
+    return [el for el in find_elements(opf or '') if el.tag == 'item']
+
+
 def content_documents(zf, names, opf_name):
     """Content documents, driven by the OPF manifest with an extension scan as backstop.
 
@@ -644,20 +648,11 @@ def content_documents(zf, names, opf_name):
     is missing from the manifest should still be seen, hence the union.
     """
     found = []
-    if opf_name:
-        opf = _text(zf, opf_name)
-        if opf:
-            for m in re.finditer(r'<item\b[^>]*/?>', opf):
-                item = m.group(0)
-                mt = re.search(r'media-type\s*=\s*"([^"]+)"', item)
-                if not mt or not re.search(r'xhtml\+xml|text/html', mt.group(1), re.I):
-                    continue
-                href = re.search(r'href\s*=\s*"([^"]+)"', item)
-                if not href:
-                    continue
-                entry = resolve_path(opf_name, html.unescape(href.group(1)))
-                if entry and entry in names and entry not in found:
-                    found.append(entry)
+    for item in _manifest(zf, opf_name):
+        if re.search(r'xhtml\+xml|text/html', item.attributes.get('media-type', ''), re.I):
+            entry = resolve_path(opf_name, item.attributes.get('href'))
+            if entry and entry in names and entry not in found:
+                found.append(entry)
     for n in names:
         if re.search(r'\.(x?html?|xhtm)$', n.lower()) and n not in found:
             found.append(n)
@@ -712,24 +707,16 @@ def _declared_cover(zf, names, opf_name):
             return n
 
     if opf_name:
-        opf = _text(zf, opf_name)
-        if opf:
-            # manifest item flagged as the title page (the only marker KFX output leaves)
-            for m in re.finditer(r'<item\b[^>]*/?>', opf):
-                item = m.group(0)
-                props = re.search(r'properties\s*=\s*"([^"]*)"', item)
-                if not props or 'calibre:title-page' not in props.group(1):
-                    continue
-                href = re.search(r'href\s*=\s*"([^"]+)"', item)
-                if href:
-                    e = resolve_path(opf_name, html.unescape(href.group(1)))
-                    if e and e in names:
-                        return e
-            for el in find_elements(opf):
-                if el.tag == 'reference' and el.attributes.get('type', '').lower() == 'cover':
-                    e = resolve_path(opf_name, el.attributes.get('href'))
-                    if e and e in names:
-                        return e
+        elements = find_elements(_text(zf, opf_name) or '')
+        # manifest item flagged as the title page (the only marker KFX output leaves)
+        covers = [el for el in elements if el.tag == 'item'
+                  and 'calibre:title-page' in el.attributes.get('properties', '')]
+        covers += [el for el in elements if el.tag == 'reference'
+                   and el.attributes.get('type', '').lower() == 'cover']
+        for el in covers:
+            e = resolve_path(opf_name, el.attributes.get('href'))
+            if e and e in names:
+                return e
 
     # EPUB 3 has no guide; there the landmarks say which page is the cover
     for nav in nav_documents(zf, names, opf_name):
@@ -1405,34 +1392,28 @@ def set_cover_background(text, color=None):
     return text, False
 
 
-def add_opf_svg_property(opf_text, href):
-    """Add ``properties="svg"`` to a manifest item.
+def mark_svg_pages(opf_text, opf_name, pages):
+    """The package file with ``properties="svg"`` on the manifest items of ``pages``.
 
     EPUB 3 only - the attribute is not part of the EPUB 2 schema. Matching is done on the
     *resolved* href so percent-encoded and ``./``-prefixed entries still match.
     """
     if not opf_version(opf_text).startswith('3'):
-        return opf_text, False
+        return opf_text
 
-    wanted = re.sub(r'^\./', '', unquote(href))
-    for m in re.finditer(r'<item\b[^>]*/?>', opf_text):
-        item = m.group(0)
-        hm = re.search(r'href\s*=\s*"([^"]*)"', item)
-        if not hm:
+    out, pos = [], 0
+    for el in find_elements(opf_text):
+        if el.tag != 'item' or resolve_path(opf_name, el.attributes.get('href')) not in pages:
             continue
-        if re.sub(r'^\./', '', unquote(html.unescape(hm.group(1)))) != wanted:
+        properties = el.attributes.get('properties', '').split()
+        if 'svg' in properties:
             continue
-        pm = re.search(r'properties\s*=\s*"([^"]*)"', item)
-        if pm:
-            if 'svg' in pm.group(1).split():
-                return opf_text, False
-            new_item = item.replace(pm.group(0), 'properties="%s svg"' % pm.group(1).strip())
-        elif item.endswith('/>'):
-            new_item = item[:-2].rstrip() + ' properties="svg"/>'
-        else:
-            new_item = item[:-1].rstrip() + ' properties="svg">'
-        return opf_text[:m.start()] + new_item + opf_text[m.end():], True
-    return opf_text, False
+        item = re.sub(r'\s+properties\s*=\s*("[^"]*"|\'[^\']*\')', '', opf_text[el.start:el.inner])
+        out.append(opf_text[pos:el.start])
+        out.append(re.sub(r'\s*(/?>)$', ' properties="%s"\\1' % ' '.join(properties + ['svg']), item))
+        pos = el.inner
+    out.append(opf_text[pos:])
+    return ''.join(out)
 
 
 # --------------------------------------------------------------------------------------
@@ -1582,7 +1563,7 @@ def _plan(zf, names, settings, result):
     if opf_text and not _is_intact(zf, opf_name):
         _record(result, _skip(opf_name, *GARBLED))
         opf_text = None
-    opf_dirty = False
+    rebuilt = []
 
     # looked for even if covers are not to be repaired, since it is not a page like the others then
     cover_name = find_cover_page(zf, names, opf_name)
@@ -1627,23 +1608,20 @@ def _plan(zf, names, settings, result):
                 % (entry.split('/')[-1], w, h, info['reason'], extra,
                    ('  OVERFLOW: ' + '; '.join(info['overflow'])) if info['overflow'] else '',
                    (' (kept %d anchor id(s))' % kept) if kept else ''))
-
-            if opf_text:
-                opf_text, changed = _mark_svg_page(opf_text, opf_name, entry)
-                opf_dirty = opf_dirty or changed
+            rebuilt.append(entry)
 
     # ---- cover ----
     if cover_name and settings['fix_covers']:
-        rebuilt = _fix_cover(zf, cover_name, names, settings, result, replacements)
-        if rebuilt and opf_text:
-            opf_text, changed = _mark_svg_page(opf_text, opf_name, cover_name)
-            opf_dirty = opf_dirty or changed
+        if _fix_cover(zf, cover_name, names, settings, result, replacements):
+            rebuilt.append(cover_name)
 
     # ---- navigation: drop links calibre left pointing at pages it deleted ----
     _repair_navigation(zf, names, opf_name, result, replacements)
 
-    if opf_dirty:
-        replacements[opf_name] = opf_text
+    if opf_text and rebuilt:
+        marked = mark_svg_pages(opf_text, opf_name, rebuilt)
+        if marked != opf_text:
+            replacements[opf_name] = marked
 
     return replacements
 
@@ -1651,18 +1629,11 @@ def _plan(zf, names, settings, result):
 def nav_documents(zf, names, opf_name):
     """The EPUB 3 navigation documents, from the manifest ``properties="nav"`` flag."""
     found = []
-    opf = _text(zf, opf_name) if opf_name else None
-    if opf:
-        for m in re.finditer(r'<item\b[^>]*/?>', opf):
-            item = m.group(0)
-            props = re.search(r'properties\s*=\s*"([^"]*)"', item)
-            if not props or 'nav' not in props.group(1).split():
-                continue
-            href = re.search(r'href\s*=\s*"([^"]+)"', item)
-            if href:
-                e = resolve_path(opf_name, html.unescape(href.group(1)))
-                if e and e in names and e not in found:
-                    found.append(e)
+    for item in _manifest(zf, opf_name):
+        if 'nav' in item.attributes.get('properties', '').split():
+            e = resolve_path(opf_name, item.attributes.get('href'))
+            if e and e in names and e not in found:
+                found.append(e)
     if not found:
         for n in names:
             if n.lower().endswith('nav.xhtml'):
@@ -1775,14 +1746,6 @@ def _repair_navigation(zf, names, opf_name, result, replacements):
         result.ledger.append({'page': nav, 'action': 'link-repair', 'category': 'dangling-link',
                               'reason': 'targets not in the archive: %s' % ', '.join(dropped),
                               'width': None, 'height': None})
-
-
-def _mark_svg_page(opf_text, opf_name, entry):
-    """``properties="svg"`` on the manifest item for ``entry``, addressed OPF-relative."""
-    opf_dir = posixpath.dirname(opf_name)
-    href = (entry[len(opf_dir) + 1:]
-            if opf_dir and entry.startswith(opf_dir + '/') else entry)
-    return add_opf_svg_property(opf_text, href)
 
 
 def _fix_cover(zf, cover_name, names, settings, result, replacements):

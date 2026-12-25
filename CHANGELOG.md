@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   browser resolves.
 - A rebuilt page with `&` in its file name was not marked with `properties="svg"` in the manifest,
   which makes an EPUB 3 invalid.
+- A package file written in an unusual but valid way, with single quotes or with a prefix as in
+  `<opf:item>`, was misread: an EPUB 3 was taken for an EPUB 2, and its cover could be missed. And if
+  the package file is not in the folder of the pages or above it, rebuilt ones were not marked in it.
 - Image pages and covers that contain `&nbsp;`, or any other character written by its HTML name, were
   listed as `unparsable` and left as they were. They are repaired like any other page now. On a page
   of text with a dead link, such a name even made the plugin give up the whole book.

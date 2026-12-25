@@ -536,6 +536,26 @@ def test_file_names(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_package(workdir):
+    """XML can be written in more than one way, and a package file in each of them says the same."""
+    print('\n=== the package file ===')
+    name = 'package/book.opf'
+    usual = original(workdir, 'package', name)
+    prefixed = re.sub(rb'<(/?)(?=package|metadata|manifest|item|spine)', rb'<\1opf:', usual)
+    for what, now in (('as usual', usual), ('in single quotes', usual.replace(b'"', b"'")),
+                      ('with a prefix', prefixed.replace(b' xmlns=', b' xmlns:opf='))):
+        res, z = fixed(workdir, 'package', [(name, usual, now)])
+        check('package', fixer.epub_version(res.path) == '3.0',
+              '%s: EPUB %s' % (what, fixer.epub_version(res.path)))
+        check('package', res.cover_fixed and res.image_pages == 1,
+              '%s: the cover and the other page are found: %s' % (what, res.summary()))
+        marked = [i.get('href') for i in ET.fromstring(z.read(name)).iter(
+            '{http://www.idpf.org/2007/opf}item') if 'svg' in (i.get('properties') or '').split()]
+        check('package', marked == ['../text/front.xhtml', '../text/map.xml'],
+              '%s: the rebuilt page is marked: %s' % (what, marked))
+
+
+# ----------------------------------------------------------------------------------
 def test_entities(workdir):
     print('\n=== characters written by their HTML names ===')
     res, z = fixed(workdir, 'entities')
@@ -729,6 +749,7 @@ def main():
         test_rebuilt_pages(workdir)
         test_encodings(workdir)
         test_file_names(workdir)
+        test_package(workdir)
         test_entities(workdir)
         test_verification(workdir)
         test_sizes(workdir)
