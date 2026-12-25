@@ -636,6 +636,36 @@ def check_conversion_metadata(legacy_db, tmp):
           'without a library the book keeps its own: %r' % (said(out),))
 
 
+def check_conversion_options(legacy_db, tmp):
+    """What the plugin forces wins, whatever the conversion window says."""
+    print('\n=== options of a conversion ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import fixer, jobs
+    from calibre_plugins.epub_layout_fix.dialog import make_convert_dialog
+    try:
+        from qt.core import QWidget
+    except ImportError:
+        from PyQt5.Qt import QWidget
+
+    src = make_broken_epub(os.path.join(tmp, 'options.epub'), 'imgcover')
+    out = os.path.join(tmp, 'options-out.epub')
+    book_id = legacy_db.new_api.add_books([(Metadata('Options', ['X']), {'EPUB': src})],
+                                          add_duplicates=True)[0][0]
+    parent = QWidget()
+    d = make_convert_dialog(parent, legacy_db, book_id)
+    d.accept()
+    window = {name: value for name, value, _level in d.recommendations}
+    target = '3' if window['epub_version'] == '2' else '2'
+    jobs.convert_to_epub(src, out, d.recommendations, target_version=target)
+    version = fixer.epub_version(out)
+    check('options', version[0] == target, 'the window for one book says EPUB %s, the plugin %s: %s'
+          % (window['epub_version'], target, version))
+    with zipfile.ZipFile(out) as z:
+        cover = z.read('titlepage.xhtml').decode('utf-8')
+    check('options', not window['preserve_cover_aspect_ratio'] and '"none"' not in cover
+          and 'xMidYMid meet' in cover, 'and calibre does not stretch the cover')
+
+
 def check_dry_run(legacy_db, tmp):
     """A dry run runs the whole pipeline and leaves the library untouched.
 
@@ -1408,6 +1438,7 @@ def main():
         # --- what a book can be converted from ------------------------------------------
         check_unreadable_formats(ldb, tmp)
         check_conversion_metadata(ldb, tmp)
+        check_conversion_options(ldb, tmp)
 
         # --- a dry run must do the work and keep none of it -----------------------------
         check_dry_run(ldb, tmp)

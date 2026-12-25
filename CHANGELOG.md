@@ -144,6 +144,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Series, tags, publisher, comments, rating or ISBN that you had removed in calibre were back in a
   converted book, taken from the file it was made of. It has what the library has now, as with
   calibre's own conversion.
+- When a single book was converted, the *EPUB output* page of calibre's window won over the plugin's
+  target version, and calibre stretched the cover, which was only repaired with *Repair stretched
+  covers* on. Several books at once were converted as intended.
 
 ### Added
 

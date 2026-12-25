@@ -181,10 +181,12 @@ def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_
         plumber = Plumber(src_path, dest_path, log or Log(),
                           report_progress=lambda *args: _stop_if_cancelled(abort),
                           override_input_metadata=from_library)
-        recs.append(('preserve_cover_aspect_ratio', True, OptionRecommendation.HIGH))
+        # These go first: calibre keeps the first value of the highest level, and its window for
+        # one book passes that level with everything it has.
+        forced = [('preserve_cover_aspect_ratio', True, OptionRecommendation.HIGH)]
         if target_version in ('2', '3'):
-            recs.append(('epub_version', target_version, OptionRecommendation.HIGH))
-        plumber.merge_ui_recommendations(recs)
+            forced.append(('epub_version', target_version, OptionRecommendation.HIGH))
+        plumber.merge_ui_recommendations(forced + recs)
         plumber.run()
     except Cancelled:
         raise
