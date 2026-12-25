@@ -32,6 +32,7 @@ import re
 import struct
 import unicodedata
 import zipfile
+from functools import lru_cache
 from html.entities import name2codepoint
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
@@ -292,6 +293,7 @@ def _declarations(text):
     return decls
 
 
+@lru_cache(maxsize=16)                                         # most pages share their stylesheets
 def parse_css(css):
     """-> list of ``(selector, {prop: (value, important)})`` in source order."""
     rules = []
