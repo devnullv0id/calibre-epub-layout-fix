@@ -1584,6 +1584,19 @@ def check_import_watcher(db, make_epub, tmp):
         check('auto', calls == [[late]], 'but it is once the file is there, an EPUB or not (%r)'
               % calls)
 
+        # an audiobook is nothing to work on, but what comes after it is
+        calls[:] = []
+        sound = os.path.join(tmp, 'late.m4b')
+        shutil.copy(text, sound)
+        late = db.add_books([(Metadata('Audiobook', ['Someone']), {'M4B': sound})],
+                            add_duplicates=True)[0][0]
+        pump(2)
+        check('auto', not calls, 'a book calibre cannot read is not run (%r)' % calls)
+        calls[:] = []
+        db.add_format(late, 'EPUB', src)
+        pump(5, until=lambda: calls)
+        check('auto', calls == [[late]], 'but it is once it has a format calibre can (%r)' % calls)
+
         # one more file on its way starts the wait again
         late = db.create_book_entry(Metadata('Two Files', ['Someone']))
         pump(0.3)

@@ -141,6 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With automatic fixing on, a book whose file took longer than the waiting time to arrive was
   forgotten if it was not an EPUB. That is easily the case with a large file, or if an import plugin
   has to work on it first.
+- With automatic fixing on, a new book in a format calibre cannot read, an audiobook for example, was
+  taken for done. Its EPUB was not repaired if it came later.
 - Formats calibre cannot read were taken for a conversion, which then failed: an audiobook, or KFX
   without the KFX Input plugin even if the book had an AZW3 as well. A book with nothing else is
   skipped now, and *Convert to EPUB and fix* no longer blames the calibre version for it.

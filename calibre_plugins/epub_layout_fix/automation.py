@@ -22,6 +22,7 @@ except ImportError:                                            # older calibre
 from calibre.gui2 import Dispatcher, question_dialog
 
 from calibre_plugins.epub_layout_fix.config import auto_settings
+from calibre_plugins.epub_layout_fix.jobs import pick_source
 
 __license__ = 'GPL v3'
 
@@ -46,7 +47,7 @@ class ImportWatcher(object):
         self.db = None
 
         self._pending = set()
-        self._waiting = set()                                  # new books without a file as yet
+        self._waiting = set()                                  # new books with nothing to work on yet
         self._suppressed = set()
         self._seen = set()
         self._asked_about = 0
@@ -166,15 +167,13 @@ class ImportWatcher(object):
                 fmts = {f.upper() for f in (db.formats(book_id) or ())}
             except Exception:                                  # noqa: BLE001 - deleted meanwhile
                 continue
-            if not fmts:
-                # the record exists but no file has landed yet; the format_added event will
-                # bring us back here
-                self._waiting.add(book_id)
-                continue
             if 'ORIGINAL_EPUB' in fmts:
                 self._seen.add(book_id)                        # already repaired once
                 continue
-            if 'EPUB' not in fmts and not opts['convert_formats']:
+            if 'EPUB' not in fmts and not (opts['convert_formats'] and pick_source(fmts)):
+                # the record exists but nothing to work on has landed yet; the format_added event
+                # will bring us back here
+                self._waiting.add(book_id)
                 continue
             wanted.append(book_id)
 
