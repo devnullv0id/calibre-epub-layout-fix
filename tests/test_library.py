@@ -480,6 +480,87 @@ def check_target_version(legacy_db, tmp):
             prefs[k] = v
 
 
+def check_saving(legacy_db, tmp):
+    """A converted book is saved whatever there was to repair, and a book that polish or beautify
+    changed is as well. An upgrade to EPUB 3 is no reason to replace a book that had no fault."""
+    print('\n=== what gets saved ===')
+    import calibre.gui2 as _gui2
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import jobs, ui
+    from calibre_plugins.epub_layout_fix.config import prefs
+
+    db = legacy_db.new_api
+    gui = FakeGui(legacy_db)
+    act = ui.ConvertAndFixGui(gui, None)
+    act.gui = gui
+
+    def add(title, fmt, path):
+        return db.add_books([(Metadata(title, ['X']), {fmt: path})], add_duplicates=True)[0][0]
+
+    def content(book_id, fmt='EPUB'):
+        path = db.format_abspath(book_id, fmt)
+        if path:
+            with open(path, 'rb') as f:
+                return f.read()
+
+    def run(specs):
+        result = jobs.run_single(specs[0])
+        act._commit_results([result])
+        return summary_of(act, [result])
+
+    # an EPUB 2 and an EPUB 3 without anything to repair
+    two = add('Without Fault 2', 'EPUB',
+              make_broken_epub(os.path.join(tmp, 'sound2.epub'), 'textcover'))
+    src = make_broken_epub(os.path.join(tmp, 'sound3.epub'), 'texttitle')
+    three = add('Without Fault 3', 'EPUB', src)
+    text = os.path.join(tmp, 'sound.txt')
+    with open(text, 'w', encoding='utf-8') as f:
+        f.write('Chapter One\n\nJust enough text to convert.\n')
+    pristine = content(three)
+    off = {'polish_enabled': False, 'polish_ops': {}, 'beautify': False, 'fix_covers': False,
+           'target_epub_version': '3'}
+    polish = {'polish_enabled': True, 'polish_ops': {'jacket': True}}
+    saved = {k: prefs.get(k) for k in off}
+    real_question = _gui2.question_dialog
+    _gui2.question_dialog = lambda *a, **k: False              # the offer to filter
+    try:
+        for what, book_id, options, worth, stage in (
+                ('an upgrade alone is not saved', two, {}, False, None),
+                ('what polish changed is', three, polish, True, 'polishing'),
+                ('but not again if it finds nothing more', three, polish, False, None),
+                ('what beautify changed is', three, {'beautify': True}, True, 'beautifying'),
+                ('but not again either', three, {'beautify': True}, False, None)):
+            for k, v in dict(off, **options).items():
+                prefs[k] = v
+            before = content(book_id)
+            summary, details = run(act._epub_jobs([book_id])[0])
+            check('save', (content(book_id) != before) == worth, what)
+            check('save', ('Books changed: 1' in summary) == worth
+                  and (not worth or 'rewritten by ' + stage in details),
+                  'and the summary knows: %r' % (summary.splitlines()[1:2] + details.splitlines()))
+        check('save', content(three, 'ORIGINAL_EPUB') == pristine,
+              'the first of them kept the original')
+
+        for k, v in off.items():
+            prefs[k] = v
+        converted = add('Converted', 'TXT', text)
+        summary, details = run(act._convert_jobs([converted]))
+        check('save', content(converted) and 'Books changed: 1' in summary,
+              'a conversion is saved even if there was nothing to repair:\n%s' % summary)
+
+        # --- and a dry run says what would have been saved ------------------------------
+        prefs['beautify'] = act.dry_run = True
+        dry = add('Dry', 'EPUB', src)
+        summary, details = run(act._epub_jobs([dry])[0])
+        check('save', content(dry) == pristine and '1 of 1 book(s) would have changed' in summary,
+              'a dry run counts such a book, and saves none:\n%s' % summary)
+        check('save', legacy_db.data.marked_ids.get(dry) == act.MARK_LABEL, 'and pins it')
+    finally:
+        _gui2.question_dialog = real_question
+        for k, v in saved.items():
+            prefs[k] = v
+
+
 def check_dry_run(legacy_db, tmp):
     """A dry run runs the whole pipeline and leaves the library untouched.
 
@@ -1187,6 +1268,9 @@ def main():
 
         # --- what decides about the version of the book ---------------------------------
         check_target_version(ldb, tmp)
+
+        # --- what is saved, and what is not worth it ------------------------------------
+        check_saving(ldb, tmp)
 
         # --- a dry run must do the work and keep none of it -----------------------------
         check_dry_run(ldb, tmp)

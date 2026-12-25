@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import traceback
+import zlib
 
 from calibre_plugins.epub_layout_fix import fixer
 
@@ -43,33 +44,63 @@ def _stop_if_cancelled(abort):
 def upgrade_to_epub3(path, log=None):
     """Run calibre's own "Upgrade book internals" on a file in place.
 
-    Returns ``(ok, message)``. Already-EPUB 3 books are left alone.
+    Returns ``(ok, message, changed)``. Already-EPUB 3 books are left alone.
     """
     if fixer.is_epub3(path):
-        return True, 'already EPUB 3'
+        return True, 'already EPUB 3', False
     return run_polish(path, {'upgrade_book': True}, log=log)
 
 
+def _checksums(folder):
+    """What the files in a folder hold, to compare it with what they hold later."""
+    found = {}
+    for where, _folders, names in os.walk(folder):
+        for name in names:
+            path = os.path.join(where, name)
+            with open(path, 'rb') as f:
+                found[path] = zlib.crc32(f.read())
+    return found
+
+
+def _change_book(path, change, log=None, **kwargs):
+    """Unpack a book, let ``change(container)`` work on it and pack it. -> whether it was changed
+
+    The files have to tell that. calibre says "changed" of some operations whenever they ran, of a
+    book jacket for example, and says nothing about downloads or beautifying. They are compared
+    before the book is packed, since that puts the current time into every EPUB 3.
+
+    calibre itself unpacks a book into a folder that is only removed when the program ends. For
+    calibre that is a process of its own for every job.
+    """
+    from calibre.ebooks.oeb.polish.container import get_container
+    from calibre.ptempfile import TemporaryDirectory
+    from calibre.utils.logging import Log
+
+    with TemporaryDirectory('_epub_container') as unpacked:
+        container = get_container(path, log or Log(), tdir=unpacked, **kwargs)
+        before = _checksums(unpacked)
+        change(container)
+        for name in tuple(container.dirtied):
+            container.commit_item(name)
+        changed = _checksums(unpacked) != before
+        container.commit(path)
+    return changed
+
+
 def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
-    """Run calibre's polish on a file in place.
+    """Run calibre's polish on a file in place. -> ``(ok, message, changed)``
 
     ``operations`` is the ``{option: bool}`` map from the Polish panel. Options calibre expects
     as file paths (cover, opf) are supplied separately when the caller has them.
-
-    This goes the same way as calibre's ``polish()``, which unpacks the book into a folder that is
-    only removed when the program ends. For calibre that is a process of its own for every job.
     """
     enabled = {k: v for k, v in (operations or {}).items() if v}
     if not enabled and not cover_path and not opf_path:
-        return True, 'nothing to do'
+        return True, 'nothing to do', False
 
     try:
-        from calibre.ebooks.oeb.polish.container import get_container
         from calibre.ebooks.oeb.polish.main import ALL_OPTS, polish_one
-        from calibre.ptempfile import TemporaryDirectory
-        from calibre.utils.logging import Log
     except ImportError as e:
-        return False, 'polish unavailable: %s' % e
+        return False, 'polish unavailable: %s' % e, False
 
     class _Opts(object):
         pass
@@ -88,17 +119,15 @@ def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
         messages.append(str(msg))
 
     try:
-        with TemporaryDirectory('_epub_container') as unpacked:
-            container = get_container(path, log or Log(), tdir=unpacked)
-            polish_one(container, opts, report)
-            container.commit(path)
+        changed = _change_book(path, lambda book: polish_one(book, opts, report), log)
     except Exception as e:                                     # noqa: BLE001
-        return False, '%s: %s' % (type(e).__name__, e)
-    return True, '; '.join(messages[-3:])
+        return False, '%s: %s' % (type(e).__name__, e), False
+    return True, '; '.join(messages[-3:]), changed
 
 
 def beautify_book(path, log=None):
     """Pretty-print every file in the book, using calibre's own *Beautify all files*.
+    -> ``(ok, message, changed)``
 
     ``calibre.ebooks.oeb.polish.pretty.pretty_all`` is the exact implementation behind the
     editor's Tools -> Beautify all files, and it is careful about whitespace: it re-indents an
@@ -111,21 +140,15 @@ def beautify_book(path, log=None):
     That is why it is off by default.
     """
     try:
-        from calibre.ebooks.oeb.polish.container import get_container
         from calibre.ebooks.oeb.polish.pretty import pretty_all
-        from calibre.ptempfile import TemporaryDirectory
-        from calibre.utils.logging import Log
     except ImportError as e:
-        return False, 'beautify unavailable: %s' % e
+        return False, 'beautify unavailable: %s' % e, False
 
     try:
-        with TemporaryDirectory('_epub_container') as unpacked:
-            container = get_container(path, log or Log(), tdir=unpacked, tweak_mode=True)
-            pretty_all(container)
-            container.commit(outpath=path)
+        changed = _change_book(path, pretty_all, log, tweak_mode=True)
     except Exception as e:                                     # noqa: BLE001
-        return False, '%s: %s' % (type(e).__name__, e)
-    return True, 'pretty-printed'
+        return False, '%s: %s' % (type(e).__name__, e), False
+    return True, 'pretty-printed', changed
 
 
 def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_version='3',
@@ -181,7 +204,7 @@ def process_book(path, settings, polish_ops=None, target_version='3',
         if progress is not None:
             progress(frac, (prefix + msg) if prefix else msg)
 
-    steps = []
+    steps, rewritten_by = [], []
     try:
         if convert_from:
             step(0.05, _('Converting to EPUB'))
@@ -190,24 +213,29 @@ def process_book(path, settings, polish_ops=None, target_version='3',
             steps.append(('convert', ok, msg))
             if not ok:
                 return as_dict(path, steps, None, 'conversion failed: %s' % msg)
+            rewritten_by.append('convert')
 
         if polish_ops:
             step(0.55, _('Polishing'))
-            ok, msg = run_polish(path, polish_ops, log)
+            ok, msg, changed = run_polish(path, polish_ops, log)
             steps.append(('polish', ok, msg))
+            if changed:
+                rewritten_by.append('polish')
             # a failed polish is not fatal; the layout fixes are still worth applying
 
         if target_version == '3':
             step(0.72, _('Upgrading to EPUB 3'))
-            ok, msg = upgrade_to_epub3(path, log)
+            ok, msg, _changed = upgrade_to_epub3(path, log)
             steps.append(('upgrade', ok, msg))
 
         if beautify:
             # last before the fix, so the pages the fix generates keep their own tidy formatting
             # rather than being re-indented by a pass that has already run
             step(0.8, _('Beautifying all files'))
-            ok, msg = beautify_book(path, log)
+            ok, msg, changed = beautify_book(path, log)
             steps.append(('beautify', ok, msg))
+            if changed:
+                rewritten_by.append('beautify')
             # a failed beautify is cosmetic; the layout fixes are still worth applying
 
         step(0.85, _('Repairing images and cover'))
@@ -217,20 +245,24 @@ def process_book(path, settings, polish_ops=None, target_version='3',
             error = _('the repaired copy did not pass the check, so nothing was saved')
         steps.append(('fix', not error, result.error or '; '.join(result.problems)))
         step(1.0, _('nothing saved') if prefix else _('Done'))
-        return as_dict(path, steps, result, error)
+        return as_dict(path, steps, result, error, rewritten_by)
     except Cancelled:
         return as_dict(path, steps, None, 'cancelled')
     except Exception:                                          # noqa: BLE001
         return as_dict(path, steps, None, traceback.format_exc())
 
 
-def as_dict(path, steps, result, error):
+def as_dict(path, steps, result, error, rewritten_by=()):
     """The result shape every caller sees. Public: the command line builds one for a book
-    that never reached the pipeline, so a skip and a run report the same way."""
+    that never reached the pipeline, so a skip and a run report the same way.
+
+    ``changed`` is about the layout fix. ``rewritten_by`` has the stages before it that left the
+    book with another content, but for the upgrade, which :func:`worth_saving` explains."""
     d = {
         'path': path,
         'name': os.path.basename(path),
         'steps': steps,
+        'rewritten_by': list(rewritten_by),
         'error': error,
         'image_pages': 0,
         'svg_repaired': 0,
@@ -260,6 +292,16 @@ def as_dict(path, steps, result, error):
 #: What the stages before the layout fix are called where the user reads about them.
 STAGE_NAMES = {'convert': _('the conversion'), 'polish': _('polishing'),
                'upgrade': _('the EPUB 3 upgrade'), 'beautify': _('beautifying')}
+
+
+def worth_saving(result):
+    """Whether a run has made something of the book that the buttons should save.
+
+    A conversion always has, polish and beautify if they changed something. The upgrade to EPUB 3
+    does not count: it would replace almost every EPUB 2 in a library, and none of them would look
+    any different.
+    """
+    return bool(result.get('changed') or result.get('rewritten_by'))
 
 
 def failed_stages(result):

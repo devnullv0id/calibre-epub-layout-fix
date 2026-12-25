@@ -361,7 +361,7 @@ class _BaseGui(InterfaceAction):
         for r in results:
             book_id = r.get('book_id')
             try:
-                if book_id is None or r.get('error') or not r.get('changed'):
+                if book_id is None or r.get('error') or not jobs_module.worth_saving(r):
                     continue
                 if r.get('dry_run'):
                     # the work was done and verified; it just does not get to stay
@@ -406,7 +406,7 @@ class _BaseGui(InterfaceAction):
             pass
 
     def _report(self, results, silent=False, kind='fix', cancelled=0):
-        changed = [r for r in results if r.get('changed') and not r.get('error')]
+        changed = [r for r in results if jobs_module.worth_saving(r) and not r.get('error')]
         failed = [r for r in results if r.get('error')]
         images = sum(r.get('image_pages', 0) for r in changed)
         svgs = sum(r.get('svg_repaired', 0) for r in changed)
@@ -444,8 +444,11 @@ class _BaseGui(InterfaceAction):
 
         detail = []
         for r in results:
-            if r.get('details') or r.get('problems'):
+            rewritten_by = [jobs_module.STAGE_NAMES[s] for s in r.get('rewritten_by', ())]
+            if r.get('details') or r.get('problems') or rewritten_by:
                 detail.append(r.get('title') or r['name'])
+                if rewritten_by:
+                    detail.append('    ' + _('rewritten by %s') % ', '.join(rewritten_by))
                 detail.extend('    ' + d for d in r.get('details', []))
                 detail.extend('    !! ' + p for p in r.get('problems', []))
 
@@ -453,8 +456,7 @@ class _BaseGui(InterfaceAction):
         # and gets pinned. A real run has just fixed them, so the pin comes off.
         touched = [r['book_id'] for r in results
                    if r.get('book_id') is not None and not r.get('error')]
-        need = [r['book_id'] for r in results
-                if r.get('book_id') is not None and r.get('changed') and not r.get('error')]
+        need = [r['book_id'] for r in changed if r.get('book_id') is not None]
         flagged = 0
         if dry:
             # No line about the pins here: the question that follows says the same thing, and

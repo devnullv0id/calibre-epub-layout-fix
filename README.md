@@ -113,6 +113,10 @@ calibre's *Bulk convert* window instead, the same choice calibre's own Convert a
 what the bulk window cannot specify and the window's settings layer on top. The plugin reads those
 saved settings but never writes them back.
 
+A converted book is always saved. An EPUB that was there before is only replaced if polish, beautify
+or the layout fix changed something in it. The upgrade to EPUB 3 is no reason by itself, or almost
+every EPUB 2 in a library would be replaced without looking any different.
+
 ### Report, dry run and flags
 
 **Report** runs the same detection as a real run and writes nothing, giving one row per book that
@@ -270,10 +274,9 @@ worth having without them. Such a stage is named on a `WARN` line and counted at
 Three behaviours differ from the buttons. Books are processed on a copy that replaces the original
 only once every stage has succeeded, so an interrupted run leaves nothing half-written. A result is
 kept when the fix changed something, when a conversion produced a book that did not exist before,
-or when `--polish` or `--beautify` was named — not on byte difference alone, because polish rewrites
-a book every time it runs and a scheduled job would otherwise churn the library and overwrite each
-`ORIGINAL_EPUB` with the previous run's output. And polish runs without *Embed referenced fonts* or
-*Download external resources*, which reach off the machine.
+or when `--polish` or `--beautify` was named; what they change by the settings saved in calibre is
+no reason to replace a book. And polish runs without *Embed referenced fonts* or *Download external
+resources*, which reach off the machine.
 
 ## Undo
 
