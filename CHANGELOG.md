@@ -145,6 +145,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   some repaired covers, so the book was saved once more by the second run.
 - Unused CSS and images are removed after the layout fix now instead of before it. The CSS that only
   the old version of a rebuilt page had used was found by the second run, which saved the book again.
+- A book whose cover stays a plain image, because the page has a hidden heading for example, was saved
+  again by every run if polish removes unused CSS. The cover page got a rule for a drawing it does not
+  have, polish took it out, and the next run put it back.
 - With *Dark letterbox bands* off, the summary, the report and the command line listed a repaired
   cover as unchanged. The summary counts repaired covers now instead of those with dark bands.
 - With *Repair stretched covers* off, the cover was treated like any other image page, and so it was

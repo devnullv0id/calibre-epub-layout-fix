@@ -345,7 +345,9 @@ def run_matrix(book, workdir):
                       '%s/%s: the letterbox is explicitly transparent' % (name, label))
                 check('setting', not re.search(r'background-color:\s*#', blocks[0]),
                       '%s/%s: and no colour is painted' % (name, label))
-                check('setting', 'width: auto !important' in blocks[0],
+                drawn = any('<svg' in t for t in txt.values() if fixer.COVER_MARKER in t)
+                check('setting', ('width: auto !important' in blocks[0]) == drawn
+                      and 'height: 100% !important' in blocks[0],
                       '%s/%s: the sizing overrides are still applied' % (name, label))
         if overrides.get('cover_color'):
             marked = [t for t in txt.values() if fixer.COVER_MARKER in t]

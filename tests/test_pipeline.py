@@ -118,7 +118,7 @@ def test_polish_twice(workdir):
 
     # a rebuilt page needs no CSS and no other page may use what was there for it alone
     unused = {'remove_unused_css': True, 'remove_unused_images': True}
-    for name in ('anchors', 'linknames', 'webpsvg'):
+    for name in ('anchors', 'guidecover', 'linknames', 'webpsvg'):
         for check_book in (False, True):
             book = os.path.join(workdir, name + '-unused.epub')
             shutil.copy(os.path.join(HERE, 'fixtures', name + '.epub'), book)

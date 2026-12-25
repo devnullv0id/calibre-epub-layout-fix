@@ -1362,7 +1362,7 @@ _COVER_BLOCK_RE = re.compile(
     r'[ \t]*\n?[ \t]*', re.S | re.I)
 
 
-def cover_rules(color=None, boxed=False):
+def cover_rules(color=None, boxed=False, drawn=True):
     """The rules a patched-in-place cover page needs.
 
     Three problems have to be solved, and only the last one is cosmetic:
@@ -1374,11 +1374,13 @@ def cover_rules(color=None, boxed=False):
       from the height, which on a phone is more than the screen has: hence the ``max-width``.
     * ``height: 100%`` only means something if what is around the ``<svg>`` has a height itself, and
       the ``<div>`` calibre puts it in has none. A browser engine makes the cover as wide as the
-      page then, and on anything but a phone that is higher than the page. Only a ``boxed`` one
-      gets the selector for it: a polish that removes unused CSS would take it out anywhere else,
-      and the next run would put it back.
+      page then, and on anything but a phone that is higher than the page.
     * ``@page { margin: 5pt }`` and ``body { margin: 0 5pt }`` survive from the book's stylesheet
       and put a gutter around what should be a full-bleed page.
+
+    Only a ``boxed`` cover gets the selector for the box, and only one that is ``drawn``, as an SVG,
+    the rule for that. A polish that removes unused CSS would take them out anywhere else, and the
+    next run would put them back.
 
     ``color`` paints the letterbox bands. ``None`` means the setting is off, and that is stated as
     ``transparent`` rather than left unsaid: a cover page can already carry a background of its
@@ -1392,15 +1394,15 @@ def cover_rules(color=None, boxed=False):
     """
     bg = ' background-color: %s !important;' % (color or 'transparent')
     box = ', body .' + COVER_BOX if boxed else ''
+    svg = ('            body svg { display: block; margin: 0 auto !important; padding: 0;\n'
+           '                       width: auto !important; max-width: 100%% !important;\n'
+           '                       height: 100%% !important;%s }\n' % bg) if drawn else ''
     return ('\n            /* %s */\n'
             '            @page { margin: 0; padding: 0; }\n'
             '            html, html body%s { margin: 0 !important; padding: 0 !important;\n'
             '                              height: 100%% !important;%s }\n'
-            '            body svg { display: block; margin: 0 auto !important; padding: 0;\n'
-            '                       width: auto !important; max-width: 100%% !important;\n'
-            '                       height: 100%% !important;%s }\n'
-            '            /* %s */\n        '
-            % (COVER_MARKER, box, bg, bg, COVER_END_MARKER))
+            '%s            /* %s */\n        '
+            % (COVER_MARKER, box, bg, svg, COVER_END_MARKER))
 
 
 def _squeezed(css):
@@ -1419,7 +1421,7 @@ def set_cover_background(text, color=None):
     """
     came = text
     text, boxed = _mark_cover_boxes(text)
-    rules = cover_rules(color, boxed)
+    rules = cover_rules(color, boxed, any(el.tag == 'svg' for el in find_elements(text)))
 
     block = _COVER_BLOCK_RE.search(text)
     if block:

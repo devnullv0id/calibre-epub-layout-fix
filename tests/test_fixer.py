@@ -349,6 +349,9 @@ def test_covers(workdir):
           'a guide entry counts in any attribute order: %s' % res.summary())
     check('guidecover', '<h1 class="toc-only">Cover</h1>' in t,
           'a heading nobody sees neither prevents that nor gets lost')
+    rules = t.split('/* %s */' % fixer.COVER_MARKER)[1].split('/* %s */' % fixer.COVER_END_MARKER)[0]
+    check('guidecover', 'html body' in rules and 'svg' not in rules,
+          'a cover that stays an <img> gets no rule for an <svg>, which is unused CSS: %s' % rules)
 
     res, z = fixed(workdir, 'imgcover')
     t = page(z, 'front.xhtml')
@@ -407,7 +410,7 @@ def test_covers(workdir):
              '    margin: 0 auto !important;\n    padding: 0;\n    width: auto !important;\n'
              '    max-width: 100%% !important;\n    height: 100%% !important;\n'
              '    background-color: #000 !important\n  }\n  /* %s */</style>'
-             % (fixer.COVER_MARKER, fixer.COVER_END_MARKER))
+             % (fixer.COVER_MARKER, fixer.COVER_END_MARKER)) + '<svg></svg>'
     for colour, changes in (('#000000', False), ('#000001', True), (None, True)):
         check('cover', fixer.set_cover_background(block, colour)[1] == changes,
               'rules calibre has only written in another way %s for the colour %s'
