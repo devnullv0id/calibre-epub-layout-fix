@@ -103,6 +103,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `height` attributes. All of these count now, and an image that is hidden stays hidden.
 - A full-page image inside a `<span>` was passed over if the CSS gives the `<span>` a width, which has
   no effect on such an element.
+- CSS the plugin cannot follow, such as `p:first-child`, `h1 + p` or `calc()`, was treated as if it
+  was not there. Where it decides whether an image counts as full-page, the page is left alone now
+  and listed in the report as `unreadable-css`.
 
 ### Added
 

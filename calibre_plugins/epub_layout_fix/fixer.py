@@ -55,6 +55,7 @@ COVER_MARKER = 'epub-layout-fix:cover-bg'
 NOTABLE_SKIPS = frozenset({
     'captioned-candidate', 'multi-image', 'too-narrow', 'unreadable-image',
     'missing-image', 'no-src', 'svg-no-viewbox', 'unparsable', 'fixed-layout', 'interactive',
+    'unreadable-css',
 })
 
 TRACKED_PROPS = frozenset({
@@ -173,16 +174,26 @@ PAGE_UNITS = {'vw': PAGE_WIDTH / 100, 'vh': PAGE_HEIGHT / 100,
 
 _LENGTH_RE = re.compile(r'([+-]?(?:\d+(?:\.\d+)?|\.\d+))(%|[a-z]*)$')
 
+#: Takes the place of what cannot be told here: a size like ``calc(50% - 1em)``, and what a selector
+#: asks for besides tag, class and id
+UNREADABLE = '?'
+_CALCULATED_RE = re.compile(r'[\w-]*\([^()]*\)')
+_CONDITION_RE = re.compile(r'\[[^\]]*\]|:[\w-]+(?:\([^()]*\))?')
+
+#: Conditions that no element meets by itself on a page that was just opened
+NEVER_MET = frozenset({':before', ':after', ':first-letter', ':first-line',
+                       ':hover', ':active', ':focus', ':visited'})
+
 #: The properties that take sizes, and the words that can stand for one
 SIZE_PROPS = TRACKED_PROPS - {'box-sizing', 'display'} | {'margin', 'padding'}
 SIZE_WORDS = frozenset({'auto', 'none', 'inherit', 'initial', 'unset', 'revert',
-                        'min-content', 'max-content', 'fit-content'})
+                        'min-content', 'max-content', 'fit-content', UNREADABLE})
 _RULE_RE = re.compile(r'([^{}]+)\{([^{}]*)\}')
 _COMMENT_RE = re.compile(r'/\*.*?\*/', re.S)
 #: @charset, @import and @namespace: they end with a semicolon, not with a block
 _STATEMENT_RE = re.compile(r'@[\w-]+[^;{}]*;')
 _ATRULE_RE = re.compile(r'@(media|supports)\b([^{]*)\{', re.I)
-_COMPOUND_RE = re.compile(r'^([a-zA-Z][\w-]*|\*)?((?:[.#][\w-]+)*)$')
+_COMPOUND_RE = re.compile(r'^([a-zA-Z][\w-]*|\*)?((?:[.#][\w-]+|\?)*)$')
 _ZERO_RE = re.compile(r'^0(\.0+)?[a-z%]*$')
 
 
@@ -284,9 +295,12 @@ def _declarations(text):
             continue
         important = bool(re.search(r'!\s*important', val, re.I))
         val = re.sub(r'!\s*important', '', val, flags=re.I).strip().lower()
-        # calc() and its like are sizes as well, just none that could be read here
-        if prop in SIZE_PROPS and '(' not in val and not all(map(_is_size, val.split())):
-            continue
+        if prop in SIZE_PROPS:
+            calculated = '(' in val
+            while calculated:                                  # from the innermost brackets out
+                val, calculated = _CALCULATED_RE.subn(UNREADABLE, val)
+            if not all(map(_is_size, val.split())):
+                continue
         if val and (important or not decls.get(prop, ('', False))[1]):
             decls.pop(prop, None)                              # to the end, for the shorthands
             decls[prop] = (val, important)
@@ -306,7 +320,7 @@ def parse_css(css):
         decls = _declarations(body)
         if not decls:
             continue
-        for sel in selector_text.split(','):
+        for sel in re.split(r',(?![^(]*\))', selector_text):   # not the comma in ':is(a, b)'
             sel = sel.strip()
             if sel:
                 rules.append((sel, decls))
@@ -332,9 +346,10 @@ def expand_box_shorthand(decls):
 
 
 def specificity(selector):
-    a = len(re.findall(r'#[\w-]+', selector))
-    b = len(re.findall(r'\.[\w-]+', selector))
-    c = len(re.findall(r'(?:^|[\s>])([a-zA-Z][\w-]*)', selector))
+    plain, conditions = _CONDITION_RE.subn('', selector)
+    a = len(re.findall(r'#[\w-]+', plain))
+    b = len(re.findall(r'\.[\w-]+', plain)) + conditions
+    c = len(re.findall(r'(?:^|[\s>+~])([a-zA-Z][\w-]*)', plain))
     return a, b, c
 
 
@@ -356,12 +371,16 @@ def _compound_matches(compound, node):
 def selector_matches(selector, chain):
     """Match ``selector`` against ``chain`` (root-first; the target is ``chain[-1]``).
 
-    Descendant and child combinators are understood. Anything else returns ``None`` so the caller
-    can ignore the rule rather than guess at its meaning.
+    Tags, classes and ids are understood, and what they are inside of. ``None`` means that all of
+    that is right but the selector asks for more, as ``p:first-child`` and ``h1 + p`` do: the rule
+    may apply or not.
     """
-    steps = re.findall(r'(>?)\s*([^\s>]+)', selector)         # 'a > b c': ('', a), ('>', b), ('', c)
-    if not all(_COMPOUND_RE.match(compound) for _child, compound in steps):
-        return None
+    if NEVER_MET.intersection(_CONDITION_RE.findall(selector)):
+        return False
+    known = re.split(r'[+~]', _CONDITION_RE.sub(UNREADABLE, selector))[-1]
+    steps = re.findall(r'(>?)\s*([^\s>]+)', known)            # 'a > b c': ('', a), ('>', b), ('', c)
+    if not steps or not all(_COMPOUND_RE.match(compound) for _child, compound in steps):
+        return False
 
     def fits(step, i):
         """Whether ``chain[i]`` matches this step, and what is above it the steps before."""
@@ -371,17 +390,22 @@ def selector_matches(selector, chain):
         above = [i - 1] if child else range(i - 1, -1, -1)
         return not step or any(fits(step - 1, up) for up in above)
 
-    return bool(steps) and fits(len(steps) - 1, len(chain) - 1)
+    return fits(len(steps) - 1, len(chain) - 1) and (known == selector or None)
 
 
-def computed_styles(chain, rules):
-    """Resolve :data:`TRACKED_PROPS` for every node in ``chain``."""
+def computed_styles(chain, rules, doubtful=False):
+    """Resolve :data:`TRACKED_PROPS` for every node in ``chain``.
+
+    Some CSS leaves two possibilities, and ``doubtful`` selects the other one: that a rule applies
+    which only may, and that a calculated size is nothing instead of everything.
+    """
     result = []
     for idx in range(len(chain)):
         sub = chain[:idx + 1]
         matching = []
         for order, (sel, decls) in enumerate(rules):
-            if selector_matches(sel, sub) is True:
+            matches = selector_matches(sel, sub)
+            if matches or matches is None and doubtful:
                 matching.append((specificity(sel), order, decls))
         matching.sort(key=lambda t: (t[0], t[1]))
 
@@ -393,6 +417,8 @@ def computed_styles(chain, rules):
                     continue
                 if prop in acc and acc[prop][1] and not important:
                     continue
+                if val == UNREADABLE:
+                    val = '0' if doubtful else '100%'
                 acc[prop] = (val, important)
         result.append({p: v for p, (v, _imp) in acc.items()})
     return result
@@ -892,9 +918,9 @@ def _step(node, size, room):
 def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percent):
     """Resolve the cascade for one image and decide whether it is displayed full-page.
 
-    -> a dict with ``src``, ``dims`` and ``full_page``, or one carrying ``skip`` when the image
-    cannot be read at all. Split out of :func:`classify_page` so a page holding several images
-    can have each of them measured the same way.
+    -> a dict with ``src``, ``dims`` and ``full_page``, or one carrying ``skip`` when the image or
+    what sizes it cannot be read. Split out of :func:`classify_page` so a page holding several
+    images can have each of them measured the same way.
     """
     src = img.get('src')
     if not src:
@@ -912,8 +938,29 @@ def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percen
 
     chain = _style_chain(img, body, parents)
     comp = computed_styles(chain, rules)
+    full_page, reason = _shows_full_page(chain, comp, img, dims, min_width_percent)
+    other = computed_styles(chain, rules, doubtful=True)
+    if full_page != _shows_full_page(chain, other, img, dims, min_width_percent)[0]:
+        return {'skip': ('unreadable-css',
+                         'CSS that cannot be followed decides how large the image is', dims)}
+
+    overflow = []
+    for node, style in zip(chain, comp):
+        w = style.get('width')
+        if not w or not re.match(r'^[\d.]+%$', w) or float(w[:-1]) < 100:
+            continue
+        ml, mr = style.get('margin-left', ''), style.get('margin-right', '')
+        if (is_nonzero(ml) and ml != 'auto') or (is_nonzero(mr) and mr != 'auto'):
+            overflow.append('%s width=%s margin=%s/%s' % (node['tag'], w, ml, mr))
+
+    return {'src': src, 'img_entry': img_entry, 'dims': dims, 'full_page': full_page,
+            'reason': reason, 'overflow': overflow, 'alt': img.get('alt')}
+
+
+def _shows_full_page(chain, comp, img, dims, min_width_percent):
+    """Whether an image is displayed full-page in these styles, and what that comes down to."""
     if any(style.get('display') == 'none' for style in comp):
-        return {'skip': ('too-narrow', 'the image is not displayed', dims)}
+        return False, 'the image is not displayed'
 
     # Every box takes its share of the one around it: a body at 39.961% holding an img at 100%
     # displays the image at ~40% of the column, not 100%. Testing only the img's own width
@@ -945,18 +992,7 @@ def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percen
         reason = 'width auto, intrinsic %dpx%s' % (dims[0], '' if width == dims[0] else ', ' + reason)
     if steps:
         reason += ' [%s]' % ' x '.join(steps)
-
-    overflow = []
-    for node, style in zip(chain, comp):
-        w = style.get('width')
-        if not w or not re.match(r'^[\d.]+%$', w) or float(w[:-1]) < 100:
-            continue
-        ml, mr = style.get('margin-left', ''), style.get('margin-right', '')
-        if (is_nonzero(ml) and ml != 'auto') or (is_nonzero(mr) and mr != 'auto'):
-            overflow.append('%s width=%s margin=%s/%s' % (node['tag'], w, ml, mr))
-
-    return {'src': src, 'img_entry': img_entry, 'dims': dims, 'full_page': full_page,
-            'reason': reason, 'overflow': overflow, 'alt': img.get('alt')}
+    return full_page, reason
 
 
 def _caption_markup(body, img):

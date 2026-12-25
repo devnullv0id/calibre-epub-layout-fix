@@ -644,7 +644,8 @@ build("imagename.epub", {
 
 # ---- 26. one image per page, each sized in another way ----
 # A page is named after how large a browser shows its image. The file is 1200 pixels wide, so
-# whoever misses what sets the size takes the image for a full page.
+# whoever misses what sets the size takes the image for a full page. On the "unclear" ones that is
+# something the engine cannot follow, and it has to notice.
 IMAGE = '<div><img src="map.png" alt=""/></div>'
 
 
@@ -745,6 +746,19 @@ sizes = {
                                '<div><span><img src="map.png" alt=""/></span></div>'),
     "small-made-a-box.xhtml": sized('span { display: block; width: 30%; } img { width: 100%; }',
                                     '<div><span><img src="map.png" alt=""/></span></div>'),
+    "unclear-first-child.xhtml": sized('img:first-child { width: 30%; } .wide { width: 100%; }',
+                                       IMAGE.replace('<img', '<img class="wide"')),
+    "unclear-attribute.xhtml": sized('img[src *= "map"] { width: 30%; }'),
+    "unclear-sibling.xhtml": sized('hr+img { width: 30%; } img { width: 100%; }',
+                                   IMAGE.replace('<img', '<hr/><img')),
+    "unclear-list.xhtml": sized(':is(p, div) { width: 30%; } img { width: 100%; }'),
+    "unclear-larger.xhtml": sized('img { width: 30%; } div > :first-child { width: 100%; }'),
+    "unclear-calc.xhtml": sized('div { margin: 1em calc((9em + 9%) * 2); } img { width: 100%; }'),
+    # no matter what these are about, it is not how large the image is
+    "full-first-child.xhtml": sized('img { width: 90%; } div:first-child { margin: 0; }'),
+    "small-first-child.xhtml": sized('div { width: 30%; } img:first-child { width: 100%; }'),
+    "full-elsewhere.xhtml": sized('img { width: 90%; } p:first-child, p + p img { width: 30%; }'),
+    "full-states.xhtml": sized('img { width: 90%; } div:hover, div::before { width: 30%; }'),
 }
 build("sizes.epub", dict(sheets, **sizes, **{
     "map.png": png(1200, 1800),

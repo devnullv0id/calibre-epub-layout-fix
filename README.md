@@ -214,6 +214,7 @@ is *not* rewritten is recorded with a reason:
 | `captioned-candidate` | One image plus a short caption. Reported, not converted, so the text survives |
 | `multi-image` | More than one image; rewriting would drop all but one |
 | `too-narrow` | Displayed below the threshold, so probably a deliberate ornament |
+| `unreadable-css` | CSS the plugin cannot follow, like `p:first-child` or `calc()`, decides how large the image is |
 | `unreadable-image` | Image format whose dimensions could not be read |
 | `unparsable` | The page is not well-formed, or not in the encoding it declares |
 | `interactive` | The image is a link or has clickable areas, or the page plays media |

@@ -545,19 +545,22 @@ def test_verification(workdir):
 
 def test_sizes(workdir):
     """Only an image that is shown large is a full-page image. Every page is named after how large
-    a browser shows the one on it."""
+    a browser shows the one on it, or ``unclear-`` if the engine has no way to tell."""
     print('\n=== how large an image is shown ===')
     res, z = fixed(workdir, 'sizes')
-    why = {e['page']: e['reason'] for e in res.ledger}
-    for name in z.namelist():
+    why = {e['page']: '%(category)s, %(reason)s' % e for e in res.ledger}
+    pages = [n for n in z.namelist() if n.endswith('.xhtml')]
+    for name in pages:
         if name.startswith('full-'):
-            check('sizes', '<svg' in page(z, name), '%s is rebuilt: %s' % (name, why.get(name)))
-        elif name.startswith('small-'):
-            check('sizes', z.read(name) == original(workdir, 'sizes', name),
-                  '%s is left as it is: %s' % (name, why.get(name)))
+            check('sizes', '<svg' in page(z, name), '%s is rebuilt: %s' % (name, why[name]))
+        else:
+            category = 'too-narrow' if name.startswith('small-') else 'unreadable-css'
+            check('sizes', z.read(name) == original(workdir, 'sizes', name)
+                  and why[name].startswith(category),
+                  '%s is left as it is: %s' % (name, why[name]))
 
     res, z = fixed(workdir, 'sizes', min_width_percent=0.0)
-    left = [n for n in z.namelist() if n.startswith(('full-', 'small-')) and '<svg' not in page(z, n)]
+    left = [n for n in pages if '<svg' not in page(z, n)]
     check('sizes', left == ['small-hidden.xhtml'],
           'from 0%% on no image is too small, only one that is hidden stays: %s' % left)
 
