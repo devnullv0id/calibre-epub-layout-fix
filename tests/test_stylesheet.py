@@ -96,8 +96,55 @@ def check_missing_files():
         check('missing', time.perf_counter() - start < 1, True, 'it does not take long: ' + why)
 
 
+#: The names calibre's check of stylesheets has for what it finds
+FALLBACK, TWICE = 'font-family-no-missing-generic-family-keyword', 'font-family-no-duplicate-names'
+
+#: What the fonts of the book are like
+FONTS = {'a': 'serif', 'b': 'sans-serif', 'old type': 'monospace', 'c italic': 'serif'}
+
+
+def check_fonts():
+    print('\n=== lists of fonts ===')
+    for before, after, corrected, why in (
+            ('p { font-family: A }', 'p { font-family: A, serif }', {FALLBACK: 1},
+             'one gets a fallback'),
+            ("p { font-family: X, 'b' , A !important; top: 0 }",
+             "p { font-family: X, 'b' , A, sans-serif !important; top: 0 }", {FALLBACK: 1},
+             'that is like the first font which is in the book'),
+            ('p { font: italic 700 1.2em/1.4 Old  Type } a { font:small-caps large"A" }',
+             'p { font: italic 700 1.2em/1.4 Old  Type, monospace }'
+             ' a { font:small-caps large"A", serif }', {FALLBACK: 2}, 'also in the short form'),
+            ('p { font-family: /* or B */ \\41 , "serif" }',
+             'p { font-family: /* or B */ \\41 , "serif", serif }', {FALLBACK: 1},
+             'however it is written'),
+            ('@media print { p { font-family: A } }', '@media print { p { font-family: A, serif } }',
+             {FALLBACK: 1}, 'inside of a block, too'),
+            ('p { font-family: A, "Times", a, Times, serif, Serif }',
+             'p { font-family: A, "Times", serif }', {TWICE: 3}, 'each font is there once'),
+            ('p { font: 1em B, b }', 'p { font: 1em B, sans-serif }', {FALLBACK: 1, TWICE: 1},
+             'or both'),
+            # calibre takes the end of such a name for a style, and overlooks the font behind it
+            ('p { font-family: C  Italic }', 'p { font-family: "C Italic", serif }', {FALLBACK: 1},
+             'a name that ends like a style is in quotes'),
+            ('p { font: 1em X, Y Bold , serif }', 'p { font: 1em X, "Y Bold" , serif }',
+             {FALLBACK: 1}, 'also if the list has a fallback')):
+        check('fonts', stylesheet.tidied(before, FONTS), (after, corrected, {}), why)
+    for css in ('p { font-family: A, serif } a { font: 1em A, Monospace } b { font: 1em inherit }',
+                'p { font: caption } a { font: inherit } b { font: 1em } i { font-family: }',
+                'p { font-family: var(--a) } a { font-family: A,, B } b { font-size: A }',
+                'p { font-family: "C Italic", Y Bold, C, serif } a { font-family: Y 2 Bold, serif }',
+                '@font-face { font-family: A; src: url(a.ttf) }', ODD % 'url(b.ttf)'):
+        check('fonts', stylesheet.tidied(css, FONTS), (css, {}, {}),
+              'nothing to correct: %.30r' % css)
+    css = 'p { font-family: X, "Y (b)" } a { font: 1em X } b { font-family: X, x }'
+    check('fonts', stylesheet.tidied(css, FONTS),
+          (css.replace('X, x', 'X'), {TWICE: 1}, {FALLBACK: 3}),
+          'left: what the book has no font for')
+
+
 def main():
     check_missing_files()
+    check_fonts()
     print('\n%d checks, %d failures' % (CHECKS[0], len(FAILURES)))
     for f in FAILURES:
         print('   !!', f)

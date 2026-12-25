@@ -453,6 +453,52 @@ def check_font_names(tmp):
     check('fonts', not process(book)['rewritten_by'], 'another run has nothing to do')
 
 
+def styled(tmp):
+    """A book whose stylesheets are not as Check book wants them."""
+    from make_fixtures import CSS, build, epub_page, opf, page
+    fonts = {name: font(name + '-Regular') for name in ('Serif', 'Sans', 'Mono')}
+    return shutil.move(build('styled.epub', dict(
+        {name + '.ttf': data for name, data in fonts.items()}, **{
+            'style.css': CSS + ''.join(
+                '@font-face { font-family: "Liberation %s"; src: url(%s.ttf) }\n' % (name, name)
+                for name in fonts)
+            + 'p { font-family: "Liberation Serif" }\nh1 { font: bold 2em Arial, Liberation Sans }\n'
+              '.far { font-family: Georgia }\n',
+            'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
+                                   '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
+            'p1.xhtml': page('<h1>One</h1>\n<p class="far">Far</p>\n<p style="font-family: '
+                             '&quot;Liberation Sans&quot;">and <code>near</code>.</p>',
+                             '<style>code { font-family: "liberation mono" }</style>'),
+            'content.opf': opf('3.0', [('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
+                                       ('p1', 'p1.xhtml', 'application/xhtml+xml'),
+                                       ('css', 'style.css', 'text/css')]
+                               + [(name, name + '.ttf', 'application/vnd.ms-opentype')
+                                  for name in fonts], ['p1'])})),
+        os.path.join(tmp, 'styled.epub'))
+
+
+def check_styles(tmp):
+    print('\n=== the stylesheets ===')
+    book = styled(tmp)
+    before = findings(book)
+    check('before', before == {'CSSError': 5}, 'errors in the stylesheets: %s' % dict(before))
+    res = process(book)
+    after, files = findings(book), content(book)
+    css, page = files['style.css'].decode(), files['p1.xhtml'].decode()
+    check('styles', after == {'CSSError': 1} and not res['error'],
+          'one is left: %s, %s' % (dict(after), res['error'] or res['steps']))
+    check('styles', 'p { font-family: "Liberation Serif", serif }' in css
+          and 'h1 { font: bold 2em Arial, Liberation Sans, sans-serif }' in css
+          and 'code { font-family: "liberation mono", monospace }' in page
+          and 'style="font-family: &quot;Liberation Sans&quot;, sans-serif"' in page,
+          'a font of the book has a fallback that is like it: %s, %s' % (css, page))
+    check('styles', '.far { font-family: Georgia }' in css and sum(res['left'].values()) == 1,
+          'the one that is not in the book is left: %s' % res['left'])
+    check('styles', sum(res['corrected'].values()) == 4, 'and the others are counted: %s'
+          % res['corrected'])
+    check('styles', not process(book)['rewritten_by'], 'another run has nothing to do')
+
+
 def check_dead_links(tmp):
     print('\n=== links to what is not there ===')
     book = dead_links(tmp)
@@ -573,6 +619,7 @@ def main():
         check_leftovers(tmp)
         check_package(tmp)
         check_font_names(tmp)
+        check_styles(tmp)
         check_dead_links(tmp)
         check_off(tmp)
         check_failing(tmp)

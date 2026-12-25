@@ -10,6 +10,7 @@ without doubt is left alone.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 __license__ = 'GPL v3'
 
@@ -30,6 +31,19 @@ _DECLARATION_RE = re.compile(
 _ESCAPE_RE = re.compile(r'\\(?:([0-9a-f]{1,6})\s?|\r\n|(.))', _FLAGS)
 #: An url with the white space in front of it, or something in which one is only a text
 _URL_RE = re.compile(r'\s*(?:%s|%s|(%s))' % (_COMMENT, _STRING, _URL), _FLAGS)
+
+_SIZE = r'(?:x{1,2}-)?(?:small|large)|medium|smaller|larger'
+#: The value of ``font`` up to the fonts, which come after the size
+_BEFORE_FONTS_RE = re.compile(
+    r'\s*(?:[-\w]+\s+)*?(?:[\d.]+(?:%%|[a-z]+)|%s)(?:\s*/\s*[\w.%%]+)?(?=[\s"\'])' % _SIZE, _FLAGS)
+#: The name of a font that ends like a style, as in ``Arial Bold``
+_STYLED_RE = re.compile(r'(?:[a-z_][-\w]*\s+)+(?:normal|italic|oblique|bold|bolder|lighter'
+                        r'|(?:(?:semi|extra|ultra)-)?(?:condensed|expanded)|%s)' % _SIZE, _FLAGS)
+#: What says enough in a list of fonts for calibre's check, though it is not the name of one
+_GENERIC = frozenset((
+    'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif',
+    'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'inherit', 'initial', 'unset', 'revert',
+    'revert-layer'))
 
 
 class _Unreadable(ValueError):
@@ -188,3 +202,61 @@ def without_files(css, is_missing):
         return left == names or bool(left) and ('src' in left or 'src' not in names)
 
     return _corrected(css, correct)
+
+
+def _font(text):
+    """-> ``(name, generic)`` of an entry in a list of fonts"""
+    text = re.sub(_COMMENT, ' ', text, flags=_FLAGS).strip()
+    if text[:1] in ('"', "'"):
+        return _text(text).lower(), False
+    name = ' '.join(_text(text).split()).lower()
+    return name, name in _GENERIC
+
+
+def _list_fonts(declaration, fonts, corrected, left):
+    """Have each font of a list there once, and at the end what a reader can show in place of them."""
+    value, listed = declaration.value, {}
+    before = _BEFORE_FONTS_RE.match(value) if declaration.name == 'font' else None
+    if not (before or declaration.name == 'font-family') or '(' in _TOKEN_RE.findall(value):
+        return
+    before = before.group() if before else ''
+    parts = _split(value[len(before):], ',')
+    for part in parts:
+        listed.setdefault(_font(part), part)
+    if ('', False) in listed:
+        return
+    corrected['font-family-no-duplicate-names'] += len(parts) - len(listed)
+
+    names, parts, kind = list(listed), list(listed.values()), None
+    if not any(generic for _name, generic in names):
+        kind = next((fonts[name] for name, _generic in names if name in fonts), None)
+        (corrected if kind else left)['font-family-no-missing-generic-family-keyword'] += 1
+    if kind:
+        names.append((kind, True))
+        parts.append(' ' + kind)
+    for i, (_name, generic) in enumerate(names[1:]):
+        name = parts[i].strip()
+        if generic and _STYLED_RE.fullmatch(name):
+            # calibre's check does not see the fallback behind it if there are no quotes
+            parts[i] = parts[i].replace(name, '"%s"' % ' '.join(name.split()))
+            corrected['font-family-no-missing-generic-family-keyword'] += not kind
+    declaration.value = before + ','.join(parts)
+
+
+def tidied(css, fonts):
+    """Correct what there is no file involved in. -> ``(css, corrected, left)``, the last two as
+    ``{error: number}`` with the names that calibre's check has for them.
+
+    ``fonts`` tells which kind the fonts of the book are of, as ``{name in lower case: 'serif'}``.
+    """
+    corrected, left = Counter(), Counter()
+
+    def correct(rule):
+        if not rule.kind and rule.body is not None:
+            declarations = rule.declarations()
+            for declaration in declarations:
+                _list_fonts(declaration, fonts, corrected, left)
+            rule.keep(declarations, declarations)
+        return True
+
+    return _corrected(css, correct), +corrected, +left

@@ -83,12 +83,17 @@ book looks are corrected after the layout fixes:
 - files that the book uses but does not list in its manifest
 - fonts that the stylesheet calls by another name than the font file does: the name in the file is
   changed. A file that has more than one name in the stylesheets keeps its own
+- lists of fonts in the stylesheets that end without a `serif`, `sans-serif` or `monospace`: they get
+  the one that is most like the font in the book. If the book does not have the font, the list is left
+  as it is
 - entries of the manifest, the reading order and the cover that lead nowhere or are there twice
 - a cover at the start of the book that readers are told to skip (`linear="no"`)
 - a book without an identifier
 - a spine that does not name the `toc.ncx`, and a cover entry that a Nook cannot read
 
-Whatever else Check book finds is left as it is, and the summary lists it for each book.
+Whatever else Check book finds is left as it is, and the summary lists it for each book. The check of
+the stylesheets only works in the editor, so there the plugin looks for the errors above by itself,
+and the summary says nothing about others.
 
 ### How
 

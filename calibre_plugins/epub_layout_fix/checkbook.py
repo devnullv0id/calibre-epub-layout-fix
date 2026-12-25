@@ -234,6 +234,23 @@ def _font_names(container, errors):
     return done
 
 
+def _font_kinds(container):
+    """What a reader can show in place of the fonts of the book, as ``{name in lower case: kind}``."""
+    from calibre.utils.fonts.utils import get_font_characteristics, panose_to_css_generic_family
+
+    kinds = {}
+    for file, names in _font_files(container).items():
+        try:
+            kind = panose_to_css_generic_family(
+                get_font_characteristics(container.raw_data(file, decode=False))[5])
+        except Exception:                                      # noqa: BLE001 - calibre can't read it
+            kind = ''
+        for name in names:
+            # what a reader has for handwriting can be anything
+            kinds.setdefault(name.lower(), kind if kind in ('sans-serif', 'monospace') else 'serif')
+    return kinds
+
+
 def _missing_places(container, errors):
     """A link to a place that is not on the page leads to the top of the page, which is where readers
     go anyway. One to a place on its own page leads nowhere, so it is no link any more.
@@ -303,6 +320,23 @@ def _change_styles(container, name, change):
         if changed:
             container.dirty(name)
     return changed
+
+
+def _stylesheets(container):
+    """Correct the stylesheets. -> ``(corrected, left)``"""
+    from calibre_plugins.epub_layout_fix.stylesheet import tidied
+
+    fonts, corrected, left = _font_kinds(container), Counter(), Counter()
+
+    def change(css):
+        css, done, not_done = tidied(css, fonts)
+        corrected.update(done)
+        left.update(not_done)
+        return css
+
+    for name in list(container.mime_map):
+        _change_styles(container, name, change)
+    return corrected, left
 
 
 def _missing_files(container, errors):
@@ -555,6 +589,13 @@ CORRECTIONS = {
 }
 
 
+#: What is corrected in the stylesheets, by the name that calibre's check has for it
+STYLE_ERRORS = {
+    'font-family-no-duplicate-names': _('Duplicate font in a list'),
+    'font-family-no-missing-generic-family-keyword': _('Font without a fallback'),
+}
+
+
 def _checks():
     """What Check book looks at, but for the stylesheets: it needs a browser for them, which there is
     only in the main thread of calibre.
@@ -607,7 +648,9 @@ def correct(container):
             for correction, its_errors in errors.items():
                 busy = correction(container, its_errors) is not False or busy
         first = found if first is None else first
+    corrected, left = _stylesheets(container)
     if _text(container) != text:
         raise ValueError(_('the text of a page would have changed'))
+    names.update(STYLE_ERRORS)
     return tuple({names[kind]: number for kind, number in errors.items()}
-                 for errors in (first - found, found))
+                 for errors in (first - found + corrected, found + left))
