@@ -173,6 +173,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the old one. It puts the new one beside it now and swaps the two when it is complete. A backup that
   was not completed is gone as well; the next run took it for a good one.
 - **`--output-dir` replaced the original** if it was the folder the book is in. That is an error now.
+- `--from-format AZW3` converted a book without an AZW3 from another format, over the EPUB it had. That
+  EPUB is repaired now, as without the option.
 - With `--recursive` and an `--output-dir` inside the searched folder, the second run took the results
   of the first for books and reported each of them as failed.
 - If a folder has a book in several formats but not as EPUB, `--convert` converted the first of them

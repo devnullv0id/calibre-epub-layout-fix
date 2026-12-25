@@ -592,6 +592,7 @@ def check_library(tmp):
     books = os.path.join(tmp, 'books')
     try:
         _check_library(lib, books, root)
+        _check_from_format(lib, books, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -685,6 +686,35 @@ def _check_library(lib, books, root):
     check('library', now_epub == settled,
           'and the books themselves are untouched: %r'
           % {t: 'same' if now_epub[t] == settled[t] else 'REWRITTEN' for t in settled})
+
+
+def _check_from_format(lib, books, root):
+    """--from-format converts over the EPUB a book has. No other format will do for that."""
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.library import db as open_library
+
+    anchors, txt = os.path.join(books, 'anchors.epub'), os.path.join(root, 'src.txt')
+    mobi = os.path.join(root, 'src.mobi')
+    shutil.copy(txt, mobi)                                     # no MOBI, converting it would fail
+    api = open_library(lib).new_api
+    book = api.add_books([(Metadata('Several', ['Tester']),
+                           {'EPUB': anchors, 'MOBI': mobi, 'TXT': txt})], add_duplicates=True)[0][0]
+    api.backend.close()
+
+    for fmt, wanted in (('AZW3', False), ('txt', True)):
+        code, out = run(['--library', lib, '--ids', str(book), '--convert', '--from-format', fmt])
+        api = open_library(lib).new_api
+        try:
+            with zipfile.ZipFile(api.format_abspath(book, 'EPUB')) as z:
+                converted = any(b'Just enough text' in z.read(n) for n in z.namelist())
+            with open(anchors, 'rb') as f:
+                kept = api.format(book, 'ORIGINAL_EPUB') == f.read()
+        finally:
+            api.backend.close()
+        check('library', code == 0 and converted == wanted and kept,
+              '--from-format %s %s: %s' % (fmt, 'converts the book' if wanted else
+                                           'leaves a book without one to the repair',
+                                           out.strip().splitlines()[0]))
 
 
 def main():

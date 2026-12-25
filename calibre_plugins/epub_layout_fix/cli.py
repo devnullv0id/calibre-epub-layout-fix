@@ -135,7 +135,8 @@ def build_parser():
                       help='convert non-EPUB input to EPUB first')
     pipe.add_argument('--from-format', metavar='FMT',
                       help='library mode only: convert from this format rather than the best '
-                           'one (a named file already says which format it is)')
+                           'one, and also if the book has an EPUB (a named file already says '
+                           'which format it is)')
     pipe.add_argument('--epub-version', choices=('2', '3'), dest='epub_version',
                       help="target EPUB version ('2' means leave the version alone)")
     _pair(pipe, 'polish', 'polish', "run calibre's polish stage with its saved operations")
@@ -526,7 +527,8 @@ def _one_book(db, book_id, ctx, opts, out):
             # the EPUB does not exist yet, and run_report only reads one
             return _skipped(label, NO_REPORT, book_id=book_id)
     elif opts.convert and opts.from_format:
-        src_fmt = jobs.pick_source(fmts, opts.from_format)
+        # only from the format that was named: no other is reason enough to replace an EPUB
+        src_fmt = jobs.pick_source(fmts & {opts.from_format.upper()}) or 'EPUB'
         if src_fmt != 'EPUB' and opts.report:
             return _skipped(label, NO_REPORT, book_id=book_id)
 
