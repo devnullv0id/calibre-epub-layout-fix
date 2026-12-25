@@ -80,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   waiting, and listed it as failed if it was being processed. It is counted as cancelled now.
 - A job that was cancelled while it ran went on to the end in the background, and the other books
   waited for it. It stops before the next stage now, and a conversion stops halfway.
+- The files made for a job stayed on the disk until calibre was closed: the copy of the source format
+  and the metadata for every conversion, and all files of a job that failed or was cancelled. They
+  are removed as soon as the job is over.
 
 ### Added
 

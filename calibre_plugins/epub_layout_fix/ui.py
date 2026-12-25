@@ -139,16 +139,17 @@ class _BaseGui(InterfaceAction):
             desc = (_('%(verb)s book %(i)d of %(n)d (%(t)s)')
                     % {'verb': verb, 'i': i, 'n': total, 't': title})
             job = ThreadedJob('epub_layout_fix', desc, worker, (spec,), {},
-                              Dispatcher(partial(self._one_finished, batch)))
+                              Dispatcher(partial(self._one_finished, batch, spec)))
             # calibre never calls back for a job that is cancelled while it waits, only this
-            job.done2 = Dispatcher(partial(self._one_cancelled, batch))
+            job.done2 = Dispatcher(partial(self._one_cancelled, batch, spec))
             self.gui.job_manager.run_threaded_job(job)
         self.gui.status_bar.show_message(description, 3000)
 
-    def _one_finished(self, batch, job):
+    def _one_finished(self, batch, spec, job):
         """Called per book. Commits that book, and reports once the batch is complete."""
-        if job.killed:
-            return                                             # _one_cancelled has counted it
+        if job.killed:                                         # _one_cancelled has counted it
+            self._discard(spec)
+            return
         if job.failed:
             batch['results'].append({
                 'book_id': None, 'name': job.description, 'title': job.description,
@@ -165,17 +166,29 @@ class _BaseGui(InterfaceAction):
                 batch['results'].append(result)
                 if result.get('dry_run'):
                     self._mark_dry(job)
+        self._discard(spec)
         self._count(batch)
 
-    def _one_cancelled(self, batch, job):
+    def _one_cancelled(self, batch, spec, job):
         """Called for every job as soon as it is over. Counts the ones the user cancelled.
 
         A job that was running when it was cancelled may take a while to stop. Nothing it does
-        after that counts, so the batch does not wait for it.
+        after that counts, so the batch does not wait for it. Its files have to, though.
         """
         if job.killed:
+            if not job.abort.is_set():                         # it never got to run
+                self._discard(spec)
             batch['cancelled'] += 1
             self._count(batch)
+
+    @staticmethod
+    def _discard(spec):
+        """Remove the files that were made for a job. calibre would keep them until it closes."""
+        for path in spec['temp_files']:
+            try:
+                os.remove(path)
+            except OSError:                                    # already gone with the commit
+                pass
 
     def _count(self, batch):
         """One more job is over. Reports if it was the last, unless all of them were cancelled."""
@@ -516,18 +529,20 @@ class _BaseGui(InterfaceAction):
             out = PersistentTemporaryFile('.epub')
             out.close()
             book_recs = recs_for(book_id, src_fmt) if recs_for is not None else recs
+            metadata = self._metadata_recommendations(book_id)
             jobs.append({
                 'book_id': book_id,
                 'title': db.field_for('title', book_id),
                 'path': out.name,
                 'convert_from': src.name,
                 # the metadata recommendation goes last so it wins over the dialog's
-                'recommendations': list(book_recs) + self._metadata_recommendations(book_id),
+                'recommendations': list(book_recs) + metadata,
                 'settings': settings,
                 'polish_ops': polish_ops if polish_on else None,
                 'target_version': target_epub_version(),
                 'beautify': beautify,
                 'dry_run': dry_run,
+                'temp_files': [src.name, out.name] + [opf for _name, opf, _level in metadata],
             })
         return jobs
 
@@ -556,6 +571,7 @@ class _BaseGui(InterfaceAction):
                 'target_version': target_epub_version(),
                 'beautify': beautify,
                 'dry_run': dry_run,
+                'temp_files': [pt.name],
             })
         return jobs, missing
 
@@ -678,6 +694,8 @@ class FixLayoutGui(_BaseGui):
                 self.gui, _('Some books have no EPUB'),
                 _('%d of the selected books have no EPUB format and will be skipped. Continue?')
                 % len(missing)):
+            for spec in jobs:
+                self._discard(spec)
             return
         self._start(jobs, _('Fixing layout of %d book(s)') % len(jobs))
 
@@ -723,6 +741,10 @@ class ConvertAndFixGui(_BaseGui):
         else:
             recs = list(getattr(d, 'recommendations', []) or [])
             jobs = self._convert_jobs(ids, recs, getattr(d, 'input_format', None))
+            # the window has put the metadata and the cover into files and leaves them to us
+            for spec in jobs:
+                spec['temp_files'] += [f.name for f in (getattr(d, 'opf_file', None),
+                                                        getattr(d, 'cover_file', None)) if f]
         if not jobs:
             return error_dialog(self.gui, _('Nothing to convert'),
                                 _('None of the selected books has a convertible format.'),

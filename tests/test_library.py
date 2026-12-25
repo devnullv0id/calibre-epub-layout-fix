@@ -796,13 +796,11 @@ def check_failed_stage(legacy_db, tmp):
           'and does so when there was nothing to repair:\n%s' % text)
 
 
-def check_cancelling(legacy_db, tmp):
-    """Cancelling a book in calibre's job list costs that book, not the summary of the others.
+def run_batch(act, specs, cancel=(), worker=None):
+    """Hand jobs to calibre's own job manager, and cancel some of them while the first is running.
 
-    This runs through calibre's own job manager, since the question is what it calls and when.
+    -> the text of every summary that was shown
     """
-    print('\n=== cancelling a job ===')
-    from calibre.ebooks.metadata.book.base import Metadata
     from calibre.gui2.jobs import JobManager
     from calibre_plugins.epub_layout_fix import jobs, ui
     try:
@@ -810,48 +808,56 @@ def check_cancelling(legacy_db, tmp):
     except ImportError:
         from PyQt5.Qt import QApplication
 
+    act.gui.job_manager = manager = JobManager()
+    cancelled = threading.Event()
+
+    def wait_and_work(spec, **kw):
+        cancelled.wait(30)
+        return (worker or jobs.run_single)(spec, **kw)
+
+    def wait_for(ready, seconds):
+        deadline = time.time() + seconds
+        while not ready() and time.time() < deadline:
+            QApplication.processEvents()
+            time.sleep(0.02)
+
+    shown, real = [], ui.info_dialog
+    ui.info_dialog = lambda *a, **k: shown.append(a[2])
+    try:
+        act._start(specs, 'A batch', worker=wait_and_work)
+        wait_for(lambda: len(manager.jobs) == len(specs)
+                 and any(j.start_time for j in manager.jobs), 10)
+        queued = sorted(manager.jobs, key=lambda j: j.id)
+        for i in cancel:
+            manager.kill_job(queued[i], None)
+        cancelled.set()
+        wait_for(lambda: shown, 30 if len(cancel) < len(specs) else 0)
+        wait_for(lambda: False, 2)                             # for one that comes too much
+    finally:
+        ui.info_dialog = real
+        manager.timer.stop()
+        manager.threaded_server.close()
+        manager.server.close()
+    return shown
+
+
+def check_cancelling(legacy_db, tmp):
+    """Cancelling a book in calibre's job list costs that book, not the summary of the others."""
+    print('\n=== cancelling a job ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import ui
+
     db = legacy_db.new_api
     src = make_broken_epub(os.path.join(tmp, 'cancel.epub'))
+    gui = FakeGui(legacy_db)
+    act = ui.FixLayoutQuickGui(gui, None)
+    act.gui = gui
 
     def cancel(*which):
-        """Three books, some of them cancelled while the first is running.
-
-        -> ``(summaries, repaired)``: every summary that was shown, and which books were saved.
-        """
+        """Three books, some of them cancelled. -> the summaries, and which books were saved"""
         ids = [db.add_books([(Metadata('Cancel %d' % i, ['X']), {'EPUB': src})],
                             add_duplicates=True)[0][0] for i in range(3)]
-        gui = FakeGui(legacy_db)
-        gui.job_manager = manager = JobManager()
-        act = ui.FixLayoutQuickGui(gui, None)
-        act.gui = gui
-        cancelled = threading.Event()
-
-        def worker(spec, **kw):
-            cancelled.wait(30)
-            return jobs.run_single(spec, **kw)
-
-        def wait_for(ready, seconds):
-            deadline = time.time() + seconds
-            while not ready() and time.time() < deadline:
-                QApplication.processEvents()
-                time.sleep(0.02)
-
-        shown, real = [], ui.info_dialog
-        ui.info_dialog = lambda *a, **k: shown.append(a[2])
-        try:
-            act._start(act._epub_jobs(ids)[0], 'Cancelling', worker=worker)
-            wait_for(lambda: len(manager.jobs) == 3 and any(j.start_time for j in manager.jobs), 10)
-            queued = sorted(manager.jobs, key=lambda j: j.id)
-            for i in which:
-                manager.kill_job(queued[i], None)
-            cancelled.set()
-            wait_for(lambda: shown, 10)
-            wait_for(lambda: False, 2)                         # for one that comes too much
-        finally:
-            ui.info_dialog = real
-            manager.timer.stop()
-            manager.threaded_server.close()
-            manager.server.close()
+        shown = run_batch(act, act._epub_jobs(ids)[0], cancel=which)
         return shown, ['ORIGINAL_EPUB' in (db.formats(i) or ()) for i in ids]
 
     shown, repaired = cancel(2)
@@ -870,6 +876,104 @@ def check_cancelling(legacy_db, tmp):
     shown, repaired = cancel(0, 1, 2)
     check('cancel', not shown and not any(repaired),
           'with every job cancelled there is nothing to sum up: %s' % shown)
+
+
+def check_temp_files(legacy_db, tmp):
+    """The files made for a job go when the job is over, whatever became of it. calibre would only
+    remove them when it is closed."""
+    print('\n=== temporary files ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.ptempfile import base_dir
+    from calibre_plugins.epub_layout_fix import ui
+
+    db = legacy_db.new_api
+    gui = FakeGui(legacy_db)
+    act = ui.ConvertAndFixGui(gui, None)
+    act.gui = gui
+
+    text = os.path.join(tmp, 'plain.txt')
+    with open(text, 'w', encoding='utf-8') as f:
+        f.write('Chapter One\n\nJust enough text to convert.\n')
+    junk = os.path.join(tmp, 'junk.docx')
+    with open(junk, 'wb') as f:
+        f.write(b'not really a docx')
+    ids = [db.add_books([(Metadata(title, ['X']), {fmt: path})], add_duplicates=True)[0][0]
+           for title, fmt, path in (('Stopped', 'TXT', text), ('Works', 'TXT', text),
+                                    ('Broken', 'DOCX', junk), ('Never started', 'TXT', text))]
+
+    def files():
+        return {f for f in os.listdir(base_dir()) if os.path.isfile(os.path.join(base_dir(), f))}
+
+    def left():
+        """What is new. calibre counts the pages of new books meanwhile, so not at first sight."""
+        deadline = time.time() + 10
+        while files() - before and time.time() < deadline:
+            time.sleep(0.2)
+        return sorted(files() - before)
+
+    before = files()
+    shown = run_batch(act, act._convert_jobs(ids), cancel=(0, 3))
+    check('temp', shown and 'Cancelled: 2' in shown[0] and 'Failed: 1' in shown[0]
+          and 'EPUB' in (db.formats(ids[1]) or ()),
+          'one converted, one failed, one cancelled running and one waiting:\n%s'
+          % '\n'.join(shown))
+    check('temp', not left(), 'none of them leaves a file: %s' % left())
+
+    def crash(spec, **kw):
+        raise ValueError('a bug in the worker')
+
+    shown = run_batch(act, act._convert_jobs(ids[:1]), worker=crash)
+    check('temp', shown and 'Failed: 1' in shown[0] and not left(),
+          'nor does a job that crashes: %s' % left())
+
+    # --- the button itself, for one book -----------------------------------------------
+    # calibre's window writes the metadata and the cover to files of its own when it is accepted,
+    # and leaves them to whoever opened it.
+    from calibre_plugins.epub_layout_fix import dialog
+    try:
+        from qt.core import QWidget
+    except ImportError:
+        from PyQt5.Qt import QWidget
+    with zipfile.ZipFile(make_broken_epub(os.path.join(tmp, 'cover.epub'))) as z:
+        db.set_cover({ids[0]: z.read('a.png')})
+    parent, made, real_dialog = QWidget(), [], dialog.make_convert_dialog
+
+    def accepted(_gui, legacy, book_id):
+        d = real_dialog(parent, legacy, book_id)
+        d.exec = lambda: d.accept() or True
+        return d
+
+    act.selected_book_ids = lambda: ids[:1]
+    act._start = lambda specs, description: made.extend(specs)
+    dialog.make_convert_dialog = accepted
+    try:
+        act.run()
+    finally:
+        dialog.make_convert_dialog = real_dialog
+        del act._start
+    shown = run_batch(act, made)
+    check('temp', shown and 'Books changed: 1' in shown[0] and not left(),
+          'nor does converting one book from its window: %s' % left())
+
+    # --- a run that is called off before it starts -------------------------------------
+    fix = ui.FixLayoutGui(gui, None)
+    fix.gui = gui
+    fix.selected_book_ids = lambda: [ids[1], ids[2]]           # one with an EPUB, one without
+
+    class Accepted(object):
+        def __init__(self, parent):
+            pass
+
+        def exec(self):
+            return True
+
+    real_dialog, real_question = dialog.FixOnlyDialog, ui.question_dialog
+    dialog.FixOnlyDialog, ui.question_dialog = Accepted, lambda *a, **k: False
+    try:
+        fix.run()
+    finally:
+        dialog.FixOnlyDialog, ui.question_dialog = real_dialog, real_question
+    check('temp', not left(), 'nor does answering no when some books have no EPUB: %s' % left())
 
 
 def check_import_watcher(db, make_epub, tmp):
@@ -1048,6 +1152,9 @@ def main():
 
         # --- cancelling jobs of a batch ------------------------------------------------
         check_cancelling(ldb, tmp)
+
+        # --- what a job leaves behind --------------------------------------------------
+        check_temp_files(ldb, tmp)
 
         # --- the automatic run on import -----------------------------------------------
         check_import_watcher(db, make_broken_epub, tmp)
