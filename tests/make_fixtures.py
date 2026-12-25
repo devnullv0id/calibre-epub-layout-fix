@@ -482,6 +482,16 @@ build("imgcover.epub", {
     "front.xhtml": page('<div><img src="cover.png" width="200" height="300" alt="Cover"/></div>'),
     "content.opf": guide("front.xhtml"),
 })
+# calibre's own title page has the picture in a <div>, and other books in more than one. The last
+# <div> is around nothing, and what is inside the drawing has no part in the layout of the page.
+build("wrappedcover.epub", {
+    "style.css": CSS + '.box { margin: 1em 5pt; height: auto }',
+    "cover.png": png(1200, 1800),
+    "front.xhtml": svg_cover.replace('<svg', '<div class="box a&amp;b"><div><svg').replace(
+        '<image', '<g><image').replace(
+        '</svg>', '</g></svg></div></div>\n<div class="box"></div>'),
+    "content.opf": guide("front.xhtml"),
+})
 build("textcover.epub", {
     "style.css": CSS,
     "cover.png": png(1200, 1800),

@@ -122,6 +122,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A repaired cover was cut off on phones.** It got the height of the screen and a width to match,
   which is more than a phone has. A square or landscape cover was cut off on e-readers too. It ends
   at the edge of the screen now, with bands above and below.
+- **A repaired cover was cut off at the bottom** in readers that use a browser engine, on any screen
+  wider than the proportions of the cover, such as an e-reader or a tablet. calibre puts the picture
+  in a box without a height, so its `height: 100%` meant nothing and it went by the width instead. The
+  box is as high as the page now. calibre's own viewer never showed this, because it opens the cover
+  image instead of the cover page.
 - calibre's *Check book* reported a duplicate selector on a repaired cover page that had rules for
   `html, body` or `svg` before.
 - A book whose cover is a plain image was changed again by the second run, and saved again with it.

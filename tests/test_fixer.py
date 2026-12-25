@@ -371,6 +371,26 @@ def test_covers(workdir):
     check('imgcover', '#123456' in t and '#000000' not in t,
           'another colour takes the place of the first: %s' % again.details)
 
+    # ---- 100% of a box that has no height of its own is not a size ----
+    res, z = fixed(workdir, 'wrappedcover')
+    t = page(z, 'front.xhtml')
+    root = ET.fromstring(t)
+    chain = fixer._style_chain(root.find('.//' + SVG + 'svg'),
+                               {child: el for el in root.iter() for child in el})
+    styles = fixer.computed_styles(
+        chain, fixer._stylesheet_rules(z, 'front.xhtml', z.namelist(), root))
+    check('wrappedcover', len(chain) == 5 and {s.get('height') for s in styles} == {'100%'},
+          'everything around the picture is as high as the page: %s'
+          % [(node['tag'], s.get('height')) for node, s in zip(chain, styles)])
+    check('wrappedcover', {s.get('margin-left') for s in styles[2:4]} == {'0'},
+          'and nothing is added to that: %s' % styles[2:4])
+    classes = [el.get('class') for el in root.iter() if el.get('class')]
+    check('wrappedcover', classes == ['full', 'box a&b eplf-cover', 'eplf-cover', 'box'],
+          'nothing inside the picture or next to it is marked: %s' % classes)
+    z.close()
+    again = fixer.fix_epub(res.path)
+    check('wrappedcover', not again.changed, 'and all that only once: %s' % again.details)
+
     # ---- only the block of an earlier run is replaced ----
     own = 'body { background-color: white !important }'
     for what, end in (('', '/* %s */' % fixer.COVER_END_MARKER), (' of 0.1.0', '')):
@@ -392,6 +412,12 @@ def test_covers(workdir):
         check('cover', fixer.set_cover_background(block, colour)[1] == changes,
               'rules calibre has only written in another way %s for the colour %s'
               % ('are replaced' if changes else 'stay', colour))
+    boxed = '<body><div><svg><image/></svg></div></body>'
+    t, _changed = fixer.set_cover_background('<style></style>' + boxed)
+    check('cover', fixer.set_cover_background(t.replace(' class="eplf-cover"', '')) == (t, True),
+          'a box that is not marked yet is a change, even if the rules are there: %r' % t[-60:])
+    check('cover', fixer.set_cover_background(boxed) == (boxed, False),
+          'a page with no place for the rules stays as it is')
     last = '<meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>\n  </head>'
     t, _changed = fixer.set_cover_background('<head>\n    ' + last)
     check('cover', fixer.COVER_MARKER in t and t.endswith(last),

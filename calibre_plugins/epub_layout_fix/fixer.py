@@ -1320,6 +1320,34 @@ def repair_stretched_svg(text):
     return out, out != text
 
 
+#: the class of everything around the picture on a cover page
+COVER_BOX = 'eplf-cover'
+
+
+def _mark_cover_boxes(text):
+    """Give what is around the picture the class :func:`cover_rules` knows it by.
+
+    -> ``(text, boxed)``, the second one says whether there is anything around it.
+    """
+    elements = find_elements(text)
+    images = [el.start for el in elements if el.tag == 'image']
+    boxes = [el for el in elements
+             if el.tag != 'svg' and not el.around('svg') and el.around('body')
+             and any(el.start < start < el.end for start in images)]
+    out, pos = [], 0
+    for el in boxes:
+        classes = el.attributes.get('class', '').split()
+        if COVER_BOX in classes:
+            continue
+        tag = re.sub(r'\s+class\s*=\s*("[^"]*"|\'[^\']*\')', '', text[el.start:el.inner])
+        out.append(text[pos:el.start])
+        out.append(re.sub(r'\s*>$', ' class="%s">' % _xml_escape(' '.join(classes + [COVER_BOX])),
+                          tag))
+        pos = el.inner
+    out.append(text[pos:])
+    return ''.join(out), bool(boxes)
+
+
 #: closes the block opened by COVER_MARKER, so a re-run replaces exactly what it wrote before
 COVER_END_MARKER = '/' + COVER_MARKER
 
@@ -1331,16 +1359,21 @@ _COVER_BLOCK_RE = re.compile(
     r'[ \t]*\n?[ \t]*', re.S | re.I)
 
 
-def cover_rules(color=None):
+def cover_rules(color=None, boxed=False):
     """The rules a patched-in-place cover page needs.
 
-    Two problems have to be solved, and only the second one is cosmetic:
+    Three problems have to be solved, and only the last one is cosmetic:
 
     * the page's own stylesheet reaches the ``<svg>`` through a class selector - calibre writes
       ``.calibreN { height: auto; width: auto }`` - which outranks the ``height="100%"``
       presentation attribute and leaves the cover sized by the UA default. A class selector beats
       a bare type selector, so these overrides have to be ``!important``. The width then follows
       from the height, which on a phone is more than the screen has: hence the ``max-width``.
+    * ``height: 100%`` only means something if what is around the ``<svg>`` has a height itself, and
+      the ``<div>`` calibre puts it in has none. A browser engine makes the cover as wide as the
+      page then, and on anything but a phone that is higher than the page. Only a ``boxed`` one
+      gets the selector for it: a polish that removes unused CSS would take it out anywhere else,
+      and the next run would put it back.
     * ``@page { margin: 5pt }`` and ``body { margin: 0 5pt }`` survive from the book's stylesheet
       and put a gutter around what should be a full-bleed page.
 
@@ -1355,15 +1388,16 @@ def cover_rules(color=None):
     ``svg``, and calibre's *Check book* calls it an error to have a selector twice.
     """
     bg = ' background-color: %s !important;' % (color or 'transparent')
+    box = ', body .' + COVER_BOX if boxed else ''
     return ('\n            /* %s */\n'
             '            @page { margin: 0; padding: 0; }\n'
-            '            html, html body { margin: 0 !important; padding: 0 !important;\n'
+            '            html, html body%s { margin: 0 !important; padding: 0 !important;\n'
             '                              height: 100%% !important;%s }\n'
             '            body svg { display: block; margin: 0 auto !important; padding: 0;\n'
             '                       width: auto !important; max-width: 100%% !important;\n'
             '                       height: 100%% !important;%s }\n'
             '            /* %s */\n        '
-            % (COVER_MARKER, bg, bg, COVER_END_MARKER))
+            % (COVER_MARKER, box, bg, bg, COVER_END_MARKER))
 
 
 def _squeezed(css):
@@ -1380,12 +1414,14 @@ def set_cover_background(text, color=None):
     different colour cannot leave two conflicting rule sets behind. It stays if it says the same,
     or a polish or beautify and this would take turns in changing the page.
     """
-    rules = cover_rules(color)
+    came = text
+    text, boxed = _mark_cover_boxes(text)
+    rules = cover_rules(color, boxed)
 
     block = _COVER_BLOCK_RE.search(text)
     if block:
         if _squeezed(block.group()) == _squeezed(rules):
-            return text, False
+            return text, text != came
         return text[:block.start()] + rules + text[block.end():], True
 
     m = re.search(r'</style>', text, re.I)
@@ -1396,7 +1432,7 @@ def set_cover_background(text, color=None):
     if m:
         block = '\n    <style type="text/css">%s</style>' % rules
         return text[:m.start()] + block + text[m.start():], True
-    return text, False
+    return came, False
 
 
 def mark_svg_pages(opf_text, opf_name, pages):

@@ -56,7 +56,9 @@ tall. A 1200×1729 map at `width: 100%` on a Kobo Clara renders about 1545px tal
 of usable height, so it clips or spills onto a second page.
 
 **Stretched covers.** calibre writes `preserveAspectRatio="none"` into its generated title page
-unless *Preserve cover aspect ratio* is enabled, which distorts every cover it produces.
+unless *Preserve cover aspect ratio* is enabled, which distorts every cover it produces. The `<div>`
+around the picture has no height there, so a reader that uses a browser engine makes the cover as wide
+as the screen and cuts it off at the bottom. The plugin gives it the height of the page.
 
 **Bright letterbox bands.** Once a cover is correctly fitted, the leftover bands take the page
 background, which is white by default. A cover page with text on it is not painted, since the text
