@@ -391,6 +391,66 @@ def check_package(tmp):
           'a book that nothing identifies gets a number: %s' % uid)
 
 
+def font(name):
+    """One of the fonts that come with calibre."""
+    return P('fonts/liberation/Liberation%s.ttf' % name, data=True)            # noqa: F821
+
+
+def misnamed_fonts(tmp):
+    """A book whose stylesheets have names of their own for the fonts, two of them for the same file.
+    One of the files is no font, and one is missing."""
+    from make_fixtures import CSS, build, epub_page, opf, page
+    face = '@font-face { font-family: %s; src: url("%s.ttf") }\n'
+    files = {name + '.ttf': font(source) for name, source in (
+        ('serif', 'Serif-Regular'), ('bold', 'Serif-Bold'), ('sans', 'Sans-Regular'),
+        ('mono', 'Mono-Regular'))}
+    files['broken.ttf'] = b'none'
+    return shutil.move(build('fonts.epub', dict(files, **{
+        'style.css': CSS + face % ('"Der B\xfccher-Text"', 'serif') + face.replace(
+            'src', 'font-weight: bold; src') % ('"Der B\xfccher-Text"', 'bold')
+        + face % ('One', 'sans') + face % ('Two', 'sans')
+        + 'p { font-family: "Der B\xfccher-Text", serif }\n.one { font-family: One, sans-serif }\n'
+          '.two { font-family: Two, sans-serif }\n',
+        'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
+                               '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
+        'p1.xhtml': page('<p>This is <b>set</b> in <code>four</code> '
+                         '<span class="one">different</span> <span class="two">fonts</span>.</p>',
+                         '<style>%scode { font-family: Code, monospace }</style>' % (
+                             ''.join(face % ('Code', name) for name in ('mono', 'broken', 'gone')))),
+        'content.opf': opf('3.0', [('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
+                                   ('p1', 'p1.xhtml', 'application/xhtml+xml'),
+                                   ('css', 'style.css', 'text/css')]
+                           + [(name[:-4], name, 'application/vnd.ms-opentype') for name in files],
+                           ['p1'])})), os.path.join(tmp, 'fonts.epub'))
+
+
+def check_font_names(tmp):
+    print('\n=== names of fonts ===')
+    from calibre.utils.fonts.sfnt.container import Sfnt
+    from calibre.utils.fonts.utils import get_all_font_names
+    book = misnamed_fonts(tmp)
+    before, files = findings(book), content(book)
+    check('before', before == {'FontAliasing': 5, 'InvalidFont': 1, 'DanglingLink': 1},
+          'every font has another name: %s' % dict(before))
+    res = process(book)
+    after, now = findings(book), content(book)
+    check('fonts', after == {'FontAliasing': 2, 'InvalidFont': 1, 'DanglingLink': 1},
+          'the file with two names is left, the one that is no font and the one that is not there: '
+          '%s, %s' % (dict(after), res['error'] or res['steps']))
+    check('fonts', now['sans.ttf'] == files['sans.ttf'] and now['style.css'] == files['style.css'],
+          'which is as it was, and so is the stylesheet')
+    names = {name: get_all_font_names(now[name + '.ttf']) for name in ('serif', 'bold', 'mono')}
+    check('fonts', [(n['family_name'], n['subfamily_name']) for n in names.values()]
+          == [('Der B\xfccher-Text', 'Regular'), ('Der B\xfccher-Text', 'Bold'), ('Code', 'Regular')],
+          'the others have the name from the stylesheet: %s' % names)
+    for name in names:
+        old, new = Sfnt(files[name + '.ttf']), Sfnt(now[name + '.ttf'])
+        differ = [t for t in set(old) | set(new) if t not in old or t not in new
+                  or t not in (b'name', b'head') and old[t].raw != new[t].raw]
+        check('fonts', not differ, '%s: nothing else in the file has changed: %s' % (name, differ))
+    check('fonts', not process(book)['rewritten_by'], 'another run has nothing to do')
+
+
 def check_dead_links(tmp):
     print('\n=== links to what is not there ===')
     book = dead_links(tmp)
@@ -504,6 +564,7 @@ def main():
         check_names(tmp)
         check_leftovers(tmp)
         check_package(tmp)
+        check_font_names(tmp)
         check_dead_links(tmp)
         check_off(tmp)
         check_failing(tmp)

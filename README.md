@@ -80,6 +80,8 @@ book looks are corrected after the layout fixes:
   page outside the reading order. No reader shows them, so they are deleted. A page with a text of its
   own stays, and so does a picture called `cover` if the book does not say what its cover is
 - files that the book uses but does not list in its manifest
+- fonts that the stylesheet calls by another name than the font file does: the name in the file is
+  changed. A file that has more than one name in the stylesheets keeps its own
 - entries of the manifest, the reading order and the cover that lead nowhere or are there twice
 - a cover at the start of the book that readers are told to skip (`linear="no"`)
 - a book without an identifier

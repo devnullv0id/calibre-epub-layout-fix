@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import posixpath
 import re
+import struct
 from collections import Counter
 
 __license__ = 'GPL v3'
@@ -159,6 +160,78 @@ def _double_ids(container, errors):
             el.set('id', _new_id(error.duplicate_id, taken))
         container.dirty(error.name)
     return bool(ids or entries)
+
+
+def _font_files(container):
+    """The names that the stylesheets call the font files of the book by, as ``{file: names}``."""
+    from calibre.ebooks.oeb.base import OEB_DOCS, OEB_STYLES
+    from css_parser.css import CSSRule
+    from tinycss.fonts3 import parse_font_family
+
+    styles = []
+    for name, mime in container.mime_map.items():
+        if mime in OEB_STYLES:
+            styles.append((name, container.raw_data(name)))
+        elif mime in OEB_DOCS:
+            styles += [(name, text) for text in container.parsed(name).xpath(
+                '//*[local-name()="style"]/text()')]
+    files = {}
+    for name, text in styles:
+        for rule in container.parse_css(text).cssRules.rulesOfType(CSSRule.FONT_FACE_RULE):
+            family = parse_font_family(rule.style.getPropertyValue('font-family'))[:1]
+            for value in rule.style.getPropertyCSSValue('src') or ():
+                file = container.href_to_name(getattr(value, 'uri', None), name)
+                if file in container.mime_map:
+                    files.setdefault(file, set()).update(family)
+    return files
+
+
+def _renamed_font(raw, family):
+    """A font file with another name for its family, or ``None`` if its names are in a rare format."""
+    from calibre.utils.fonts.sfnt.container import Sfnt
+
+    font = Sfnt(raw)
+    table = font[b'name'].raw
+    version, count, start = struct.unpack_from('>3H', table)
+    if version:
+        return None
+    records, strings = b'', b''
+    for i in range(count):
+        *kind, ident, length, offset = struct.unpack_from('>6H', table, 6 + 12 * i)
+        text = table[start + offset:start + offset + length]
+        if ident in (1, 16, 21):                               # the family, for old and new programs
+            text = (family.encode('mac_roman', 'replace') if kind[0] == 1
+                    else family.encode('utf-16-be'))
+        if text not in strings:                                # many fonts repeat it for each
+            strings += text                                    # language, and there is room for 64 KB
+        records += struct.pack('>6H', *kind, ident, len(text), strings.index(text))
+    font[b'name'].raw = struct.pack('>3H', version, count, 6 + len(records)) + records + strings
+    return font()[0]
+
+
+def _font_names(container, errors):
+    """A font file gets the name that the stylesheets call it by. calibre would change it there, but
+    the regular and the bold file of a font often have names of their own. A file that goes by more
+    than one name in the stylesheets keeps its own."""
+    from calibre.utils.fonts.utils import get_all_font_names
+
+    wrong = {e.css_name for e in errors}
+    done = False
+    for name, families in _font_files(container).items():
+        if len(families) != 1 or not families & wrong:
+            continue
+        raw, (family,) = container.raw_data(name, decode=False), families
+        try:
+            misnamed = get_all_font_names(raw).get('family_name') != family
+        except Exception:                                      # noqa: BLE001 - it is no font
+            continue
+        if misnamed:
+            new = _renamed_font(raw, family)
+            if new:
+                with container.open(name, 'wb') as f:
+                    f.write(new)
+                done = True
+    return done
 
 
 def _missing_places(container, errors):
@@ -414,6 +487,7 @@ CORRECTIONS = {
     'EmptyID': _package,
     'EmptyIdentifier': _package,
     'EscapedName': _file_names,
+    'FontAliasing': _font_names,
     'IncorrectCover': _package,
     'IncorrectIdref': _package,
     'IncorrectToc': _package,
