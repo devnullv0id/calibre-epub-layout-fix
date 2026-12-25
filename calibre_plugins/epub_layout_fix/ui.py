@@ -145,7 +145,7 @@ class _BaseGui(InterfaceAction):
         return ids
 
     # -- job plumbing -------------------------------------------------------------------
-    def _start(self, jobs, description, silent=False, worker=None, kind='fix'):
+    def _start(self, jobs, description, silent=False, worker=None, kind='fix', skipped=0):
         """Queue one job per book, the way calibre's own Convert action does.
 
         A single batch job gives no per-book progress and cannot be cancelled selectively, so
@@ -156,6 +156,8 @@ class _BaseGui(InterfaceAction):
 
         ``worker`` and ``kind`` let the report action reuse this plumbing for a pass that only
         looks; the default is the layout fix.
+
+        ``skipped`` is how many books were selected but are not among the jobs.
         """
         if not jobs:
             return
@@ -163,7 +165,7 @@ class _BaseGui(InterfaceAction):
 
         worker = worker or run_single
         batch = {'total': len(jobs), 'results': [], 'done': 0, 'cancelled': 0, 'silent': silent,
-                 'kind': kind, 'description': description}
+                 'kind': kind, 'description': description, 'skipped': skipped}
         total = len(jobs)
         for i, spec in enumerate(jobs, 1):
             title = spec.get('title') or os.path.basename(spec['path'])
@@ -230,7 +232,8 @@ class _BaseGui(InterfaceAction):
         batch['done'] += 1
         if batch['done'] >= batch['total'] and batch['cancelled'] < batch['total']:
             self._report(batch['results'], silent=batch.get('silent', False),
-                         kind=batch.get('kind', 'fix'), cancelled=batch['cancelled'])
+                         kind=batch.get('kind', 'fix'), cancelled=batch['cancelled'],
+                         skipped=batch['skipped'])
 
     #: the text the flagged books are marked with, so they can be found with marked:needs-fix
     MARK_LABEL = 'needs-fix'
@@ -426,7 +429,7 @@ class _BaseGui(InterfaceAction):
         except Exception:                                      # noqa: BLE001 - cosmetic only
             pass
 
-    def _report(self, results, silent=False, kind='fix', cancelled=0):
+    def _report(self, results, silent=False, kind='fix', cancelled=0, skipped=0):
         changed = [r for r in results if jobs_module.worth_saving(r) and not r.get('error')]
         failed = [r for r in results if r.get('error')]
         images = sum(r.get('image_pages', 0) for r in changed)
@@ -451,6 +454,9 @@ class _BaseGui(InterfaceAction):
         if cancelled:
             lines.append('')
             lines.append(_('Cancelled: %d') % cancelled)
+        if skipped:
+            lines.append('')
+            lines.append(_('Skipped, because they have no suitable format: %d') % skipped)
         if failed:
             lines.append('')
             lines.append(_('Failed: %d') % len(failed))
@@ -617,7 +623,7 @@ class FixLayoutQuickGui(_BaseGui):
         if missing and not jobs:
             return error_dialog(self.gui, _('No EPUB'),
                                 _('None of the selected books has an EPUB format.'), show=True)
-        self._start(jobs, _('Fixing layout of %d book(s)') % len(jobs))
+        self._start(jobs, _('Fixing layout of %d book(s)') % len(jobs), skipped=len(missing))
 
 
 class FixLayoutGui(_BaseGui):
@@ -685,8 +691,11 @@ class FixLayoutGui(_BaseGui):
         ids = self._require_selection()
         if not ids:
             return
-        jobs, _missing = self._epub_jobs(ids)
-        self._start(jobs, _('Fixing layout of %d book(s)') % len(jobs))
+        jobs, missing = self._epub_jobs(ids)
+        if missing and not jobs:
+            return error_dialog(self.gui, _('No EPUB'),
+                                _('None of the selected books has an EPUB format.'), show=True)
+        self._start(jobs, _('Fixing layout of %d book(s)') % len(jobs), skipped=len(missing))
 
     def run_dry(self):
         """One dry run, whatever the stored setting says, and without changing it."""
@@ -695,13 +704,13 @@ class FixLayoutGui(_BaseGui):
             return
         previous, self.dry_run = self.dry_run, True
         try:
-            jobs, _missing = self._epub_jobs(ids)
+            jobs, missing = self._epub_jobs(ids)
         finally:
             self.dry_run = previous
         if not jobs:
             return error_dialog(self.gui, _('No EPUB'),
                                 _('None of the selected books has an EPUB format.'), show=True)
-        self._start(jobs, _('Dry run over %d book(s)') % len(jobs))
+        self._start(jobs, _('Dry run over %d book(s)') % len(jobs), skipped=len(missing))
 
     def run_convert(self):
         act = self.gui.iactions.get('EPUB Layout Fix - convert and fix')
@@ -784,7 +793,8 @@ class ConvertAndFixGui(_BaseGui):
                                                         getattr(d, 'cover_file', None)) if f]
         if not jobs:
             return error_dialog(self.gui, *nothing, show=True)
-        self._start(jobs, _('Converting and fixing %d book(s)') % len(jobs))
+        self._start(jobs, _('Converting and fixing %d book(s)') % len(jobs),
+                    skipped=len(ids) - len(jobs))
 
     _pick_source = staticmethod(pick_source)
 
@@ -810,18 +820,19 @@ class ReportGui(_BaseGui):
             return error_dialog(self.gui, _('No EPUB'),
                                 _('None of the selected books has an EPUB format.'), show=True)
         self._start(jobs, _('Examining %d book(s)') % len(jobs),
-                    worker=run_report_worker(), kind='report')
+                    worker=run_report_worker(), kind='report', skipped=len(missing))
 
-    def _report(self, results, silent=False, kind='fix', cancelled=0):
+    def _report(self, results, silent=False, kind='fix', cancelled=0, skipped=0):
         if kind != 'report':
-            return _BaseGui._report(self, results, silent=silent, kind=kind, cancelled=cancelled)
+            return _BaseGui._report(self, results, silent=silent, kind=kind, cancelled=cancelled,
+                                    skipped=skipped)
         need = [r['book_id'] for r in results
                 if r.get('book_id') is not None and r.get('changed') and not r.get('error')]
         pinned = self._flag_books(need)
 
         from calibre_plugins.epub_layout_fix.report_dialog import ReportDialog
         ReportDialog(self.gui, results, marked=self.MARK_LABEL if pinned else None,
-                     unpinned=len(need) - pinned).exec()
+                     unpinned=len(need) - pinned, skipped=skipped).exec()
         self._offer_filter(pinned)
 
     def _commit_results(self, results):

@@ -599,6 +599,70 @@ def check_unreadable_formats(legacy_db, tmp):
         dialog.make_convert_dialog, ui.error_dialog = real_dialog, real_error
     check('formats', shown == ['Nothing to convert'], 'the button says what is wrong: %s' % shown)
 
+    class Accepted(object):
+        recommendations = ()
+
+        def exec(self):
+            return True
+
+    started, real_dialog = {}, dialog.make_bulk_convert_dialog
+    dialog.make_bulk_convert_dialog = lambda *args: Accepted()
+    act._start = lambda specs, _description, **kw: started.update(kw, specs=specs)
+    act.selected_book_ids = lambda: [audio, both]
+    try:
+        act.run()
+    finally:
+        dialog.make_bulk_convert_dialog = real_dialog
+    check('formats', len(started['specs']) == 1 and started.get('skipped') == 1,
+          'of two books it converts one and counts the other as skipped: %s' % started)
+    for spec in started['specs']:
+        act._discard(spec)
+
+
+def check_books_without_epub(legacy_db, tmp):
+    """There is nothing to repair in a book without an EPUB, but whoever selected it is told."""
+    print('\n=== books without an EPUB ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import ui
+
+    gui = FakeGui(legacy_db)
+    text = os.path.join(tmp, 'without.txt')
+    with open(text, 'w', encoding='utf-8') as f:
+        f.write('Just a text.\n')
+    epub = make_broken_epub(os.path.join(tmp, 'with.epub'))
+    without, with_one = [legacy_db.new_api.add_books(
+        [(Metadata('Without', ['X']), formats)], add_duplicates=True)[0][0]
+        for formats in ({'TXT': text}, {'EPUB': epub})]
+
+    shown, real_error = [], ui.error_dialog
+    ui.error_dialog = lambda *a, **k: shown.append(a[1])
+    try:
+        for cls, name in ((ui.FixLayoutQuickGui, 'run'), (ui.FixLayoutGui, 'run_quick'),
+                          (ui.FixLayoutGui, 'run_dry'), (ui.ReportGui, 'run')):
+            act = cls(gui, None)
+            act.gui, started = gui, {}
+            act._start = lambda specs, _description, **kw: started.update(kw, specs=specs)
+            what = '%s.%s' % (cls.__name__, name)
+            del shown[:]
+            act.selected_book_ids = lambda: [without]
+            getattr(act, name)()
+            check('noepub', shown == ['No EPUB'] and not started,
+                  '%s says that there is nothing to do: %s' % (what, shown))
+            act.selected_book_ids = lambda: [without, with_one]
+            getattr(act, name)()
+            check('noepub', len(started['specs']) == 1 and started.get('skipped') == 1,
+                  '%s counts a book it skips: %s' % (what, started.get('skipped')))
+            for spec in started['specs']:
+                act._discard(spec)
+    finally:
+        ui.error_dialog = real_error
+
+    act = ui.FixLayoutQuickGui(gui, None)
+    act.gui = gui
+    shown = run_batch(act, act._epub_jobs([with_one])[0], skipped=1)
+    check('noepub', shown and 'Books processed: 1' in shown[0] and 'Skipped' in shown[0],
+          'and the summary has it:\n%s' % '\n'.join(shown))
+
 
 def check_conversion_metadata(legacy_db, tmp):
     """A converted book says what the library says, and that includes a field left empty there."""
@@ -913,7 +977,7 @@ def check_flagging(legacy_db, tmp):
     try:
         for marked in ({}, {b: 'someone-elses-mark'}):
             legacy_db.data.set_marked_ids(marked)
-            report._report(broken, kind='report')
+            report._report(broken, kind='report', skipped=4)
             said.append(summary_of(act, [dict(r, dry_run=True) for r in broken])[0])
     finally:
         report_dialog.ReportDialog = real_dialog
@@ -922,6 +986,7 @@ def check_flagging(legacy_db, tmp):
           % asked)
     check('flag', ['another mark' in s for s in said] == [False, False, True, True],
           'and tell about a book that is not:\n%s' % '\n'.join(said[2:]))
+    check('flag', 'suitable format: 4' in said[0], 'the report counts skipped books as well')
 
     check('flag', act.MARK_LABEL == 'needs-fix',
           'the label is searchable as marked:needs-fix')
@@ -1142,7 +1207,7 @@ def wait_for(ready, seconds):
         time.sleep(0.02)
 
 
-def run_batch(act, specs, cancel=(), worker=None):
+def run_batch(act, specs, cancel=(), worker=None, **start):
     """Hand jobs to calibre's own job manager, and cancel some of them while the first is running.
 
     -> the text of every summary that was shown
@@ -1160,7 +1225,7 @@ def run_batch(act, specs, cancel=(), worker=None):
     shown, real = [], ui.info_dialog
     ui.info_dialog = lambda *a, **k: shown.append(a[2])
     try:
-        act._start(specs, 'A batch', worker=wait_and_work)
+        act._start(specs, 'A batch', worker=wait_and_work, **start)
         wait_for(lambda: len(manager.jobs) == len(specs)
                  and any(j.start_time for j in manager.jobs), 10)
         queued = sorted(manager.jobs, key=lambda j: j.id)
@@ -1315,7 +1380,7 @@ def check_temp_files(legacy_db, tmp):
         return d
 
     act.selected_book_ids = lambda: ids[:1]
-    act._start = lambda specs, description: made.extend(specs)
+    act._start = lambda specs, *a, **k: made.extend(specs)
     dialog.make_convert_dialog = accepted
     try:
         act.run()
@@ -1572,6 +1637,7 @@ def main():
 
         # --- what a book can be converted from ------------------------------------------
         check_unreadable_formats(ldb, tmp)
+        check_books_without_epub(ldb, tmp)
         check_conversion_metadata(ldb, tmp)
         check_conversion_options(ldb, tmp)
         check_automatic_conversion(ldb, tmp)

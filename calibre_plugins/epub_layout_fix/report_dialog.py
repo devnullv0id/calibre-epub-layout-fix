@@ -33,7 +33,7 @@ def would_change(result):
 class ReportDialog(QDialog):
     """One row per book, expanding to one row per page examined."""
 
-    def __init__(self, parent, results, marked=None, unpinned=0):
+    def __init__(self, parent, results, marked=None, unpinned=0, skipped=0):
         QDialog.__init__(self, parent)
         self.setWindowTitle(_('What would change'))
         self.results = results
@@ -50,6 +50,8 @@ class ReportDialog(QDialog):
                       'run has fixed the book.') % marked
         if unpinned:
             text += _('<br/>Not pinned, because they have another mark already: %d') % unpinned
+        if skipped:
+            text += _('<br/>Skipped, because they have no suitable format: %d') % skipped
         head = QLabel(text)
         head.setWordWrap(True)
         outer.addWidget(head)

@@ -157,6 +157,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The red pin of a report or a dry run replaced a mark the book already had, one from another plugin
   or your own, and that was gone for good. A book with another mark keeps it and is not pinned, and
   you are told how many there are.
+- *Fix layout (last settings)* did nothing, and said nothing, if none of the selected books had an
+  EPUB. And if only some had none, no button but *Fix layout...* mentioned them. The summary and the
+  report count the books that were skipped now.
 - None of the plugin's windows opened with the calibre packages of Linux distributions.
 - The plugin claimed to work with calibre 5.0, but its windows need 6.7. Older versions refuse to
   install it now.
