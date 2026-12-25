@@ -57,13 +57,10 @@ def target_epub_version():
 
 def polish_settings(automatic=False):
     """-> ``(enabled, {operation: bool})`` for the polish stage."""
-    from calibre_plugins.epub_layout_fix.panel import calibre_polish_defaults
-    ops = dict(prefs.get('polish_ops') or {})
-    if not ops:
-        ops = calibre_polish_defaults()
-    # calibre's settings have the upgrade among them, and so have those of 0.2.0 and before. Here
-    # the target version decides about it.
-    ops.pop('upgrade_book', None)
+    from calibre_plugins.epub_layout_fix.panel import calibre_polish_defaults, polish_operations
+    saved = prefs.get('polish_ops') or calibre_polish_defaults()
+    # calibre's settings have more than the panel offers, and those of 0.2.0 and before the upgrade
+    ops = {key: saved[key] for key, _label, _help in polish_operations() if key in saved}
     if automatic:
         for key in AUTO_POLISH_EXCLUDED:
             ops[key] = False

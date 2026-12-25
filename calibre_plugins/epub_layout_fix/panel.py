@@ -241,9 +241,8 @@ POLISH_LABELS = {
     'remove_unused_images': _('Remove unused images'),
 }
 
-#: Not offered: the first two need a file argument rather than a checkbox, and the plugin supplies
-#: the library's own cover/OPF automatically when the corresponding option is enabled elsewhere.
-#: The target EPUB version decides about the third.
+#: Not offered: the first two need a file argument rather than a checkbox, and the target EPUB
+#: version decides about the third.
 POLISH_SKIP = frozenset({'cover', 'opf', 'upgrade_book'})
 
 

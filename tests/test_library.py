@@ -491,6 +491,17 @@ def check_target_version(legacy_db, tmp):
             check('version', result['changed'] and version[0] == target,
                   '%s: EPUB %s' % (what, version))
             act._discard(spec)
+
+        # two more of calibre's options need the library, and mean nothing to the polish stage
+        prefs['polish_ops'] = {}
+        for polishing, wanted in (({'do_cover': True, 'metadata': True}, []),
+                                  ({'do_cover': True, 'metadata': True, 'subset': True}, ['subset'])):
+            gprefs['polishing_settings'] = polishing
+            spec = act._epub_jobs([book_id])[0][0]
+            check('version', [k for k, on in spec['polish_ops'].items() if on] == wanted,
+                  'of %s it takes what the Polish panel offers: %s'
+                  % (', '.join(polishing), spec['polish_ops']))
+            act._discard(spec)
     finally:
         gprefs['polishing_settings'] = calibres or {}
         for k, v in saved.items():
