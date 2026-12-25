@@ -261,10 +261,11 @@ that calibre can read. A file is never converted over an EPUB that is there, nor
 nothing, so it works on EPUBs only; use `--dry-run` for anything else.
 
 Every layout setting has a flag (`--no-covers`, `--min-width 70`, and so on) starting from the
-value saved in calibre, and `--defaults` ignores the saved configuration so a script behaves the
-same on every machine. Books are reported as they finish, prefixed `[n/total]`, and a book that
-fails costs that book only. `--json` writes the full result including the ledger to stdout, with
-diagnostics on stderr.
+value saved in calibre. A conversion goes by *Preferences → Conversion*, and in a library also by
+what was saved for the book when it was converted before. `--defaults` ignores the saved
+configuration so a script behaves the same on every machine. Books are reported as they finish,
+prefixed `[n/total]`, and a book that fails costs that book only. `--json` writes the full result
+including the ledger to stdout, with diagnostics on stderr.
 
 |code|meaning|
 |---|---|

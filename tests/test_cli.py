@@ -487,6 +487,35 @@ def check_convert(tmp):
           'nor does it take the place of one that is worked on as well:\n%s' % out)
 
 
+def made(epub):
+    """The stylesheets and pages of a converted book, as one text."""
+    with zipfile.ZipFile(epub) as z:
+        return '\n'.join(z.read(n).decode('utf-8') for n in z.namelist()
+                         if n.endswith(('.css', '.html', '.xhtml')))
+
+
+def check_conversion_settings(tmp):
+    """No window asks how to convert, so a conversion goes by Preferences > Conversion."""
+    print('\n=== settings of a conversion ===')
+    from calibre.ebooks.conversion.config import GuiRecommendations, load_defaults, save_defaults
+    src = os.path.join(tmp, 'styled.txt')
+    with open(src, 'w', encoding='utf-8') as f:
+        f.write('Just enough text to convert.')
+
+    before = load_defaults('look_and_feel')
+    save_defaults('look_and_feel', GuiRecommendations({'extra_css': 'p { top: 3px }'}))
+    try:
+        for args, wanted in (([], True), (['--defaults'], False)):
+            outdir = os.path.join(tmp, 'styled' + ''.join(args))
+            code, out = run(['--convert', '--output-dir', outdir] + args + [src])
+            check('settings', code == 0
+                  and ('top: 3px' in made(os.path.join(outdir, 'styled.epub'))) == wanted,
+                  'the extra CSS from the preferences is %s %s' % ('used' if wanted else 'not used',
+                                                                   ' '.join(args)))
+    finally:
+        save_defaults('look_and_feel', before)
+
+
 def check_robustness(tmp):
     """One book's problem must cost that book, not the run."""
     print('\n=== one bad book ===')
@@ -624,6 +653,7 @@ def check_library(tmp):
     try:
         _check_library(lib, books, root)
         _check_from_format(lib, books, root)
+        _check_saved_settings(lib, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -752,6 +782,29 @@ def _check_from_format(lib, books, root):
                                            out.strip().splitlines()[0]))
 
 
+def _check_saved_settings(lib, root):
+    """What was set when a book was converted before counts for it again."""
+    from calibre.ebooks.conversion.config import GuiRecommendations, save_specifics
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.library import db as open_library
+
+    for args, wanted in (([], True), (['--defaults'], False)):
+        api = open_library(lib).new_api
+        book = api.add_books([(Metadata('Margin', ['Tester']),
+                               {'TXT': os.path.join(root, 'src.txt')})], add_duplicates=True)[0][0]
+        save_specifics(api, book, GuiRecommendations({'margin_top': 17.0}))
+        api.close()
+        code, out = run(['--library', lib, '--ids', str(book), '--convert'] + args)
+        api = open_library(lib).new_api
+        try:
+            epub = api.format_abspath(book, 'EPUB')
+            check('library', code == 0 and ('margin-top: 17pt' in made(epub)) == wanted,
+                  'the margin set for the book is %s %s' % ('used' if wanted else 'not used',
+                                                            ' '.join(args)))
+        finally:
+            api.close()
+
+
 def main():
     from calibre.customize.ui import initialize_plugins
     initialize_plugins()
@@ -768,6 +821,7 @@ def main():
         check_swap(tmp)
         check_output_dir(tmp)
         check_convert(tmp)
+        check_conversion_settings(tmp)
         check_robustness(tmp)
         check_refused(tmp)
         check_failed_stage(tmp)

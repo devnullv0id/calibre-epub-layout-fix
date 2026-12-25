@@ -178,6 +178,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--from-format` did nothing without `--convert`, nor for files, `--search` did nothing beside `--ids`,
   and neither they nor `--all` did anything without a `--library`. Each of these is an error now, like
   the other combinations that cannot work.
+- The command line converted books with calibre's built-in settings. What you had set under
+  *Preferences → Conversion* had no effect, nor had the settings saved for a book. They count now
+  unless you give `--defaults`.
 - A `--search` that calibre cannot read ended in a traceback and exit code 1 instead of a message and 2.
 - `--dry-run` said *nothing to do*, and `--fail-on-change` stayed at 0, for a book that a real run
   would have converted, polished or beautified without any layout repair. It counts such a book now.

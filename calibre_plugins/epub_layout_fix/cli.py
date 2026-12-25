@@ -433,6 +433,9 @@ def _one_file(path, ctx, opts, out, claimed, epubs):
 
         job = dict(ctx['job'], path=work, title=os.path.basename(path),
                    convert_from=path if converting else None)
+        if converting and not opts.defaults:
+            job['recommendations'] = jobs.saved_recommendations(
+                None, None, os.path.splitext(path)[1][1:])
         if opts.report:
             # nothing is written, so the report reads the original rather than a copy
             job['path'] = path
@@ -523,6 +526,8 @@ def _one_book(db, book_id, ctx, opts, out):
             db.copy_format_to(book_id, src_fmt, src)
             job['convert_from'] = src
             job['recommendations'] = _library_metadata(db, book_id, out)
+            if not opts.defaults:
+                job['recommendations'] += jobs.saved_recommendations(db, book_id, src_fmt)
         else:
             db.copy_format_to(book_id, 'EPUB', work)
 
