@@ -164,7 +164,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With automatic fixing on, books in another format were converted with calibre's built-in settings.
   What you had set under *Preferences → Conversion*, such as margins or extra CSS, had no effect.
 - A dry run was listed as *Finished* in calibre's list of jobs like any other. It says *Dry run -
-  discarded* now, as it was meant to.
+  discarded* now, as it was meant to. A report is no longer called a dry run there while that setting
+  is on.
 - The red pin of a report or a dry run replaced a mark the book already had, one from another plugin
   or your own, and that was gone for good. A book with another mark keeps it and is not pinned, and
   you are told how many there are.

@@ -148,7 +148,7 @@ class _BaseGui(InterfaceAction):
             title = spec.get('title') or os.path.basename(spec['path'])
             verb = _('Examine') if kind == 'report' else (
                 _('Convert and fix') if spec.get('convert_from') else _('Fix layout'))
-            if spec.get('dry_run'):
+            if spec.get('dry_run') and kind != 'report':
                 verb = _('Dry run:') + ' ' + verb.lower()
             desc = (_('%(verb)s book %(i)d of %(n)d (%(t)s)')
                     % {'verb': verb, 'i': i, 'n': total, 't': title})

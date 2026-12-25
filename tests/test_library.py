@@ -967,6 +967,15 @@ def check_report_action(legacy_db, tmp):
     check('report', result['changed'] is True, 'it says the book would change')
     check('report', result['ledger'], 'and it produced a ledger (%d rows)' % len(result['ledger']))
 
+    class Manager(object):
+        def run_threaded_job(self, job):
+            shown['job'] = job.description
+
+    shown, gui.job_manager = {}, Manager()
+    act._start([dict(specs[0], dry_run=True)], '', worker=run_report, kind='report')
+    check('report', shown['job'] == 'Examine book 1 of 1 (Report Me)',
+          'it is not called a dry run if that setting is on: %s' % shown['job'])
+
     before = os.path.getsize(os.path.join(tmp, 'rep.epub'))
     act._commit_results([result])
     check('report', 'ORIGINAL_EPUB' not in {f.upper() for f in db.formats(book_id)},
