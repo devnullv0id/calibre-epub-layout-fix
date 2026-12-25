@@ -122,7 +122,8 @@ def build_parser():
     out.add_argument('--output-dir', metavar='DIR',
                      help='write results here instead of over the input (file mode only)')
     out.add_argument('--backup', action='store_true',
-                     help='keep the original as PATH.bak when writing in place')
+                     help='keep the original as PATH.bak when writing in place, unless there is '
+                          'one from an earlier run')
     out.add_argument('--json', action='store_true', dest='as_json',
                      help='print one JSON object per run on stdout instead of a summary')
     out.add_argument('-v', '--verbose', action='count', default=0,
@@ -651,6 +652,8 @@ def _emit(result, opts, out, n=None, total=None):
     # only worth naming the destination when it is not the file we were handed
     written = result.get('written')
     where = '' if not written or written == result['source'] else ' -> %s' % written
+    if result.get('backup'):
+        where = ', backup: %s' % os.path.basename(result['backup'])
     if result.get('changed'):
         verb = 'would fix' if (opts.report or opts.dry_run) else 'fixed'
         out.write('%s  ok  %s: %s - %s%s\n'

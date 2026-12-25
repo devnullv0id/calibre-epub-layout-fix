@@ -320,14 +320,15 @@ def check_fix_in_place(tmp):
 
     # an existing .bak is from an earlier run, so it is closer to the original than anything a
     # later one could save
-    with open(bak, 'rb') as f:
-        first_backup = f.read()
-    fresh = os.path.join(tmp, 'books', 'pcthref2.epub')
-    shutil.copy(os.path.join(tmp, 'books', 'anchors.epub'), fresh)
-    run(['--backup', fresh])
-    run(['--backup', fresh])
-    with open(bak, 'rb') as f:
-        check('fix', f.read() == first_backup, 'the .bak from the first run is left alone')
+    fresh, bak = [os.path.join(tmp, 'books', 'pcthref2.epub' + ext) for ext in ('', '.bak')]
+    for name, note in (('anchors.epub', 'backup: pcthref2.epub.bak'),
+                       ('cover.epub', 'backup: pcthref2.epub.bak (kept from an earlier run)')):
+        shutil.copy(os.path.join(tmp, 'books', name), fresh)
+        code, out = run(['--backup', fresh])
+        check('fix', out.splitlines()[0].endswith(note), 'the run says %s: %s'
+              % (note, out.splitlines()[0]))
+    check('fix', digest(bak) == digest(os.path.join(tmp, 'books', 'anchors.epub')),
+          'the .bak from the first run is left alone')
 
     # a stage asked for by name is meant to rewrite, so its output is kept even when the layout
     # was already sound
