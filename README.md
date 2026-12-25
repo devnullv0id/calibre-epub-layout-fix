@@ -86,6 +86,9 @@ book looks are corrected after the layout fixes:
 - lists of fonts in the stylesheets that end without a `serif`, `sans-serif` or `monospace`: they get
   the one that is most like the font in the book. If the book does not have the font, the list is left
   as it is
+- entries in the stylesheets that are meant for certain readers, such as `adobe-hyphenate`: they stay,
+  and a comment tells Check book that they are intended. It does not list any other unknown entry
+  below that comment either
 - entries of the manifest, the reading order and the cover that lead nowhere or are there twice
 - a cover at the start of the book that readers are told to skip (`linear="no"`)
 - a book without an identifier

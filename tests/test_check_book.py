@@ -463,11 +463,13 @@ def styled(tmp):
                 '@font-face { font-family: "Liberation %s"; src: url(%s.ttf) }\n' % (name, name)
                 for name in fonts)
             + 'p { font-family: "Liberation Serif" }\nh1 { font: bold 2em Arial, Liberation Sans }\n'
-              '.far { font-family: Georgia }\n',
+              '.far { font-family: Georgia; colour: red }\nh1, h2 { adobe-hyphenate: none }\n'
+              'code { adobe-hyphenate: none }\n',
             'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
                                    '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
             'p1.xhtml': page('<h1>One</h1>\n<p class="far">Far</p>\n<p style="font-family: '
-                             '&quot;Liberation Sans&quot;">and <code>near</code>.</p>',
+                             '&quot;Liberation Sans&quot;; adobe-hyphenate: none">and <code>near'
+                             '</code>.</p>',
                              '<style>code { font-family: "liberation mono" }</style>'),
             'content.opf': opf('3.0', [('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
                                        ('p1', 'p1.xhtml', 'application/xhtml+xml'),
@@ -481,21 +483,23 @@ def check_styles(tmp):
     print('\n=== the stylesheets ===')
     book = styled(tmp)
     before = findings(book)
-    check('before', before == {'CSSError': 5}, 'errors in the stylesheets: %s' % dict(before))
+    check('before', before == {'CSSError': 9}, 'errors in the stylesheets: %s' % dict(before))
     res = process(book)
     after, files = findings(book), content(book)
     css, page = files['style.css'].decode(), files['p1.xhtml'].decode()
-    check('styles', after == {'CSSError': 1} and not res['error'],
-          'one is left: %s, %s' % (dict(after), res['error'] or res['steps']))
+    check('styles', after == {'CSSError': 2} and not res['error'],
+          'two are left: %s, %s' % (dict(after), res['error'] or res['steps']))
     check('styles', 'p { font-family: "Liberation Serif", serif }' in css
           and 'h1 { font: bold 2em Arial, Liberation Sans, sans-serif }' in css
           and 'code { font-family: "liberation mono", monospace }' in page
-          and 'style="font-family: &quot;Liberation Sans&quot;, sans-serif"' in page,
+          and 'style="font-family: &quot;Liberation Sans&quot;, sans-serif; ' in page,
           'a font of the book has a fallback that is like it: %s, %s' % (css, page))
-    check('styles', '.far { font-family: Georgia }' in css and sum(res['left'].values()) == 1,
+    check('styles', '.far { font-family: Georgia; ' in css and sum(res['left'].values()) == 1,
           'the one that is not in the book is left: %s' % res['left'])
-    check('styles', sum(res['corrected'].values()) == 4, 'and the others are counted: %s'
-          % res['corrected'])
+    check('styles', css.count('adobe-hyphenate: none') == 2 and css.count('/* stylelint') == 1
+          and 'adobe-hyphenate: none' in page, 'what is there for certain readers stays, and works')
+    check('styles', sum(res['corrected'].values()) == 7,
+          'the rest is counted: %s' % res['corrected'])
     check('styles', not process(book)['rewritten_by'], 'another run has nothing to do')
 
 

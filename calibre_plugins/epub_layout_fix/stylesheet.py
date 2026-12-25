@@ -44,6 +44,8 @@ _GENERIC = frozenset((
     'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-serif',
     'ui-sans-serif', 'ui-monospace', 'ui-rounded', 'inherit', 'initial', 'unset', 'revert',
     'revert-layer'))
+#: Properties that calibre's check does not know, but that some readers do
+_INTENDED_RE = re.compile(r'(?:adobe|oeb)-|text-wrap-(?:mode|style)$')
 
 
 class _Unreadable(ValueError):
@@ -243,6 +245,25 @@ def _list_fonts(declaration, fonts, corrected, left):
     declaration.value = before + ','.join(parts)
 
 
+def _marked(css, corrected):
+    """Say in a comment that what is there for certain readers is intended. It is for everything from
+    there to the end of the stylesheet, so there is one in front of the first of them."""
+    def correct(rule):
+        if not rule.kind and rule.body is not None:
+            declarations = rule.declarations()
+            for declaration in declarations:
+                if _INTENDED_RE.match(declaration.name):
+                    if not corrected['property-no-unknown']:
+                        space = re.match(r'\s*', declaration.lead).group()
+                        declaration.lead = (space + '/* stylelint-disable property-no-unknown */'
+                                            + declaration.lead)
+                    corrected['property-no-unknown'] += 1
+            rule.keep(declarations, declarations)
+        return True
+
+    return css if 'stylelint-disable' in css else _corrected(css, correct)
+
+
 def tidied(css, fonts):
     """Correct what there is no file involved in. -> ``(css, corrected, left)``, the last two as
     ``{error: number}`` with the names that calibre's check has for them.
@@ -259,4 +280,4 @@ def tidied(css, fonts):
             rule.keep(declarations, declarations)
         return True
 
-    return _corrected(css, correct), +corrected, +left
+    return _marked(_corrected(css, correct), corrected), +corrected, +left

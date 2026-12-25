@@ -98,6 +98,7 @@ def check_missing_files():
 
 #: The names calibre's check of stylesheets has for what it finds
 FALLBACK, TWICE = 'font-family-no-missing-generic-family-keyword', 'font-family-no-duplicate-names'
+UNKNOWN = 'property-no-unknown'
 
 #: What the fonts of the book are like
 FONTS = {'a': 'serif', 'b': 'sans-serif', 'old type': 'monospace', 'c italic': 'serif'}
@@ -142,9 +143,29 @@ def check_fonts():
           'left: what the book has no font for')
 
 
+def check_intended():
+    print('\n=== what is there for certain readers ===')
+    comment = '/* stylelint-disable property-no-unknown */'
+    for before, after, number, why in (
+            ('h1 {\n  top: 0;\n  adobe-hyphenate: none;\n}\nh2 { ADOBE-text-layout: x }',
+             'h1 {\n  top: 0;\n  %s\n  adobe-hyphenate: none;\n}\nh2 { ADOBE-text-layout: x }', 2,
+             'a comment says that it is intended, and one is enough'),
+            ('a{oeb-column-number:1}', 'a{%soeb-column-number:1}', 1, 'also where there is no space'),
+            ('@media print { p { text-wrap-mode: wrap; text-wrap-style: balance } }',
+             '@media print { p { %s text-wrap-mode: wrap; text-wrap-style: balance } }', 2,
+             'also for what is too new for the check')):
+        after %= comment
+        check('intended', stylesheet.tidied(before, {}), (after, {UNKNOWN: number}, {}), why)
+        check('intended', stylesheet.tidied(after, {}), (after, {}, {}),
+              'and that is all there is to do')
+    css = 'p { colour: red; -webkit-hyphens: none; text-wrap: balance }'
+    check('intended', stylesheet.tidied(css, {}), (css, {}, {}), 'a mistake is not intended')
+
+
 def main():
     check_missing_files()
     check_fonts()
+    check_intended()
     print('\n%d checks, %d failures' % (CHECKS[0], len(FAILURES)))
     for f in FAILURES:
         print('   !!', f)
