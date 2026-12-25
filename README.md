@@ -133,8 +133,9 @@ run)** in the main action's menu does one without touching the setting.
 
 Either one puts a **red pin** against every book that would change, using calibre's marked-books
 mechanism, so `marked:needs-fix` lists them. The pin comes off once a real run has fixed the book.
-Marks made by anything else are left alone. After the summary you are asked whether to narrow the
-library to the flagged books; it defaults to no and carries calibre's *Ask this again* checkbox.
+Marks made by anything else are left alone; calibre has room for one per book, so a book that has
+another mark gets no pin. After the summary you are asked whether to narrow the library to the
+flagged books; it defaults to no and carries calibre's *Ask this again* checkbox.
 
 ### Fixing books automatically as they arrive
 

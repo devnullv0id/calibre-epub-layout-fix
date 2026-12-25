@@ -858,6 +858,9 @@ def check_flagging(legacy_db, tmp):
     b = db.add_books([(Metadata('Flag B', ['X']),
                        {'EPUB': make_broken_epub(os.path.join(tmp, 'fb.epub'))})],
                      add_duplicates=True)[0][0]
+    c = db.add_books([(Metadata('Flag C', ['X']),
+                       {'EPUB': make_broken_epub(os.path.join(tmp, 'fc.epub'))})],
+                     add_duplicates=True)[0][0]
 
     # something else already marked a book: that mark must survive untouched
     legacy_db.data.set_marked_ids({b: 'someone-elses-mark'})
@@ -870,17 +873,55 @@ def check_flagging(legacy_db, tmp):
           "another plugin's mark is left alone: %r" % marks.get(b))
 
     # a second report must not accumulate stale pins
-    n = act._flag_books([b])
+    n = act._flag_books([b, c])
     marks = dict(legacy_db.data.marked_ids)
     check('flag', act.MARK_LABEL not in [marks.get(a)],
           'a book that no longer needs work loses our pin (%r)' % marks.get(a))
-    check('flag', marks.get(b) == act.MARK_LABEL, 'and the newly failing one gains it')
+    check('flag', marks.get(c) == act.MARK_LABEL, 'and the newly failing one gains it')
+    # calibre has room for one mark per book
+    check('flag', n == 1 and marks.get(b) == 'someone-elses-mark',
+          "a book with another mark keeps that, and does not count as pinned: %d, %r"
+          % (n, marks.get(b)))
 
     # fixing a book clears it
-    act._unflag_books([b])
+    act._unflag_books([b, c])
     marks = dict(legacy_db.data.marked_ids)
-    check('flag', marks.get(b) != act.MARK_LABEL,
-          'a real run takes the pin off: %r' % marks.get(b))
+    check('flag', marks.get(c) != act.MARK_LABEL and marks.get(b) == 'someone-elses-mark',
+          'a real run takes our pin off, and only ours: %r' % marks)
+
+    # --- the user learns why there are fewer pins than books --------------------------
+    from calibre_plugins.epub_layout_fix import report_dialog
+    try:
+        from qt.core import QLabel
+    except ImportError:
+        from PyQt5.Qt import QLabel
+    broken = [{'book_id': i, 'title': 'T', 'name': 't.epub', 'changed': True} for i in (a, b, c)]
+    said, asked = [], []
+
+    class Quiet(report_dialog.ReportDialog):
+        def __init__(self, _parent, *args, **kw):
+            super().__init__(None, *args, **kw)
+            said.append(self.findChild(QLabel).text())
+
+        def exec(self):
+            pass
+
+    report = ui.ReportGui(gui, None)
+    report.gui = gui
+    report._offer_filter = act._offer_filter = asked.append
+    real_dialog, report_dialog.ReportDialog = report_dialog.ReportDialog, Quiet
+    try:
+        for marked in ({}, {b: 'someone-elses-mark'}):
+            legacy_db.data.set_marked_ids(marked)
+            report._report(broken, kind='report')
+            said.append(summary_of(act, [dict(r, dry_run=True) for r in broken])[0])
+    finally:
+        report_dialog.ReportDialog = real_dialog
+        del act._offer_filter
+    check('flag', asked == [3, 3, 2, 2], 'report and dry run offer to list what is pinned: %s'
+          % asked)
+    check('flag', ['another mark' in s for s in said] == [False, False, True, True],
+          'and tell about a book that is not:\n%s' % '\n'.join(said[2:]))
 
     check('flag', act.MARK_LABEL == 'needs-fix',
           'the label is searchable as marked:needs-fix')

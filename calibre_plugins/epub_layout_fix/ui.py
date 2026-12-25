@@ -236,7 +236,7 @@ class _BaseGui(InterfaceAction):
     MARK_LABEL = 'needs-fix'
 
     def _flag_books(self, book_ids, label=None):
-        """Put a red pin against every book that still needs work.
+        """Put a red pin against every book that still needs work. -> how many got one
 
         Uses calibre's own marked-books mechanism, the one Extract ISBN uses, so the flag shows
         in the row margin and ``marked:needs-fix`` finds them. Marks made by anything else are
@@ -256,7 +256,9 @@ class _BaseGui(InterfaceAction):
             existing = {}
 
         keep = {bid: text for bid, text in existing.items() if text != label}
-        keep.update({bid: label for bid in book_ids})
+        # there is room for one mark per book, so a book that has another one gets no pin
+        pinned = [bid for bid in book_ids if bid not in keep]
+        keep.update({bid: label for bid in pinned})
 
         try:
             model = self.gui.library_view.model()
@@ -271,13 +273,13 @@ class _BaseGui(InterfaceAction):
 
         try:
             db.data.set_marked_ids(keep)
-            self._repaint_marks(list(existing) + list(book_ids))
+            self._repaint_marks(list(existing) + pinned)
         except Exception:                                      # noqa: BLE001 - never break a run
             import traceback
             traceback.print_exc()
             return 0
 
-        return len(book_ids)
+        return len(pinned)
 
     def _offer_filter(self, count, label=None):
         """Ask before narrowing the library down to the flagged books.
@@ -481,6 +483,9 @@ class _BaseGui(InterfaceAction):
             # No line about the pins here: the question that follows says the same thing, and
             # says it where it is actually useful.
             flagged = self._flag_books(need)
+            if flagged < len(need):
+                lines += ['', _('Not pinned, because they have another mark already: %d')
+                          % (len(need) - flagged)]
         else:
             self._unflag_books(touched)
 
@@ -812,11 +817,12 @@ class ReportGui(_BaseGui):
             return _BaseGui._report(self, results, silent=silent, kind=kind, cancelled=cancelled)
         need = [r['book_id'] for r in results
                 if r.get('book_id') is not None and r.get('changed') and not r.get('error')]
-        self._flag_books(need)
+        pinned = self._flag_books(need)
 
         from calibre_plugins.epub_layout_fix.report_dialog import ReportDialog
-        ReportDialog(self.gui, results, marked=self.MARK_LABEL if need else None).exec()
-        self._offer_filter(len(need))
+        ReportDialog(self.gui, results, marked=self.MARK_LABEL if pinned else None,
+                     unpinned=len(need) - pinned).exec()
+        self._offer_filter(pinned)
 
     def _commit_results(self, results):
         """A report writes nothing back; only the temporary copies need clearing up."""
