@@ -76,6 +76,10 @@ book looks are corrected after the layout fixes:
 - links to files that the book does not have, also in `toc.ncx` and the guide, and links to places
   that are not on the page: those lead to the top of the page then, as they do in a reader anyway
 - references to an `id` that is not on the page, as in `aria-describedby`
+- files that nothing in the book refers to, such as spare fonts, the logo of a program or an old cover
+  page outside the reading order. No reader shows them, so they are deleted. A page with a text of its
+  own stays, and so does a picture called `cover` if the book does not say what its cover is
+- files that the book uses but does not list in its manifest
 - a spine that does not name the `toc.ncx`, and a cover entry that a Nook cannot read
 
 Whatever else Check book finds is left as it is, and the summary lists it for each book.

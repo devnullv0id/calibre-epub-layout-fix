@@ -13,6 +13,7 @@ import re
 import time
 import traceback
 import zlib
+from collections import Counter
 
 from calibre_plugins.epub_layout_fix import fixer
 
@@ -404,14 +405,20 @@ def process_book(path, settings, polish_ops=None, target_version='3',
             error = _('the repaired copy did not pass the check, so nothing was saved')
         steps.append(('fix', not error, result.error or '; '.join(result.problems)))
 
+        def correct():
+            nonlocal corrected, left
+            ok, msg, changed, now, still = correct_errors(path, log)
+            steps.append(('check', ok, msg))
+            if ok:
+                corrected, left = dict(Counter(corrected) + Counter(now)), still
+            if changed and 'check' not in rewritten_by:
+                rewritten_by.append('check')
+            # a failed correction is not fatal; the layout fixes are still worth saving
+
         if check_book and not error:
             # after the fix, which settles some errors with the pages it writes
             step(0.86, _('Correcting what Check book finds'))
-            ok, msg, changed, corrected, left = correct_errors(path, log)
-            steps.append(('check', ok, msg))
-            if changed:
-                rewritten_by.append('check')
-            # a failed correction is not fatal; the layout fixes are still worth saving
+            correct()
 
         unused = {k: on for k, on in (polish_ops or {}).items() if on and k in POLISH_LAST}
         if unused and polished and not error:
@@ -420,6 +427,9 @@ def process_book(path, settings, polish_ops=None, target_version='3',
             steps.append(('polish', ok, msg))
             if changed and 'polish' not in rewritten_by:
                 rewritten_by.append('polish')
+            if changed and check_book:
+                # a picture may have been there for one of those rules only
+                correct()
 
         if beautify and not error:
             # last, or the pages the fix has written would be left for the next run to format, which

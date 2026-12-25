@@ -23,37 +23,39 @@ def _as_calibre(container, errors):
 
 
 def _elsewhere(container):
-    """The text of everything that can name a file or a place without calibre looking for it there,
-    such as scripts, page maps, drawings and what goes with a recording. If calibre changes a name,
-    it is still the old one there."""
+    """What there is in each file that can name another file or a place without calibre looking for it
+    there. Those are scripts, page maps, drawings and what goes with a recording, among others. If
+    calibre changes a name, it is still the old one there."""
     from calibre.ebooks.oeb.base import NCX_MIME, OEB_DOCS, OEB_STYLES, urlunquote
     from calibre.ebooks.oeb.polish.utils import OEB_FONTS
 
-    texts, scripts = [], []
+    found = {}
     for name, mime in container.mime_map.items():
+        text = script = ''
         if mime in OEB_DOCS:
-            texts += container.parsed(name).xpath(
-                '//@srcset|//@usemap|//@*[starts-with(name(), "data-")]'
-                '|//@*[name() != "style" and contains(., "url(")]')
-            scripts += container.parsed(name).xpath('//*[local-name()="script"]/text()')
-        elif not (name == container.opf_name or name.startswith('META-INF/') or mime == NCX_MIME
+            page = container.parsed(name)
+            text = '\n'.join(page.xpath('//@srcset|//@usemap|//@*[starts-with(name(), "data-")]'
+                                        '|//@*[name() != "style" and contains(., "url(")]'))
+            script = '\n'.join(page.xpath('//*[local-name()="script"]/text()'))
+        elif not (name in (container.opf_name, 'META-INF/encryption.xml') or mime == NCX_MIME
                   or mime in OEB_STYLES or mime in OEB_FONTS
                   or mime.startswith(('image/', 'audio/', 'video/')) and mime != 'image/svg+xml'):
             text = container.raw_data(name, decode=False).decode('utf-8', 'replace')
-            (scripts if 'script' in mime or 'json' in mime else texts).append(text)
-    # a script has the name of a place in quotes
-    texts += [re.sub('[\'"`]', '#', script) for script in scripts]
-    return urlunquote(html.unescape('\n'.join(texts)))
+            if 'script' in mime or 'json' in mime:
+                text, script = '', text
+        # a script has the name of a place in quotes
+        found[name] = urlunquote(html.unescape(text + re.sub('[\'"`]', '#', script)))
+    return found
 
 
 def _rename(container, names):
     """Rename files, all at once, but for those that would still have the old name elsewhere."""
     from calibre.ebooks.oeb.polish.replace import rename_files
 
-    elsewhere = _elsewhere(container).lower()
+    elsewhere = '\n'.join(_elsewhere(container).values()).lower()
     taken, renamed = {name.lower() for name in container.name_path_map}, {}
     for old, new in names.items():
-        if posixpath.basename(old).lower() in elsewhere:
+        if posixpath.basename(old).lower() in elsewhere and old != container.opf_name:
             continue
         (stem, ext), number = posixpath.splitext(new), 0
         while new.lower() in taken:
@@ -91,7 +93,7 @@ def _file_types(container, errors):
 def _valid_ids(container, errors):
     """calibre 6.7 does not change an id in the stylesheets, so there it stays as it is. In the
     package file calibre changes it without most of what refers to it."""
-    elsewhere = _elsewhere(container)
+    elsewhere = '\n'.join(_elsewhere(container).values())
     ids = [e for e in errors if hasattr(e, 'fix_batch') and e.name != container.opf_name
            and not re.search('#%s(?![\\w:.-])' % re.escape(e.invalid_id), elsewhere)]
     return bool(ids) and ids[0].fix_batch(container, ids)
@@ -215,8 +217,67 @@ def _without_entries(ncx, is_missing):
     return gone
 
 
+def _links_of(container, name):
+    """The files that a file of the book loads or leads to."""
+    if name != container.opf_name:
+        return {container.href_to_name(href, name) for href, _line, _at in container.iterlinks(name)}
+    ids = set(container.opf_xpath(
+        '//opf:itemref/@idref|//opf:item/@fallback|//opf:item/@media-overlay|//opf:spine/@page-map'
+        '|//opf:item[contains(@properties, "nav")]/@id|//opf:meta[@name="cover"]/@content'))
+    # an id that is there twice can mean either file
+    return {container.href_to_name(el.get('href'), name) for el in container.opf_xpath('//*[@href]')
+            if el.tag.rpartition('}')[2] != 'item' or el.get('id') in ids}
+
+
+#: The letters that a page may have outside its links and still be no more than an old cover or an old
+#: table of contents.
+_LITTLE_TEXT = 200
+
+
+def _unused_files(container, errors):
+    """No reader shows a file that nothing refers to, so it goes. One that is only missing in the
+    manifest is added to it.
+
+    calibre looks no further than the pages in the reading order. Here a file stays if anything has a
+    link to it that does not go itself. So does a page with a text of its own, and a picture called
+    cover in a book that does not say what its cover is.
+    """
+    from calibre.ebooks.oeb.base import OEB_DOCS
+    from calibre.ebooks.oeb.polish.cover import get_raster_cover_name
+
+    unused, has_cover = {}, get_raster_cover_name(container)
+    for name in {e.name for e in errors}:
+        base, mime = posixpath.basename(name).lower(), container.mime_map[name]
+        if mime in OEB_DOCS:
+            text = container.parsed(name).xpath(
+                '//*[local-name()="body"]//text()[not(ancestor::*[local-name()="a"])]')
+            if len(''.join(''.join(text).split())) > _LITTLE_TEXT:
+                continue
+        elif mime.startswith('image/') and 'cover' in base and not has_cover:
+            continue
+        unused[name] = base
+    listed = {container.opf_name}.union(container.href_to_name(href, container.opf_name)
+                                        for href in container.opf_xpath('//opf:item/@href'))
+    elsewhere, needed = _elsewhere(container), set()
+    stay = [name for name in container.mime_map if name not in unused]
+    for name in stay:
+        links, text = _links_of(container, name), elsewhere[name].lower()
+        if name in listed:
+            needed |= links
+        named = [other for other, base in unused.items() if other in links or base in text]
+        stay += named
+        for other in named:
+            del unused[other]
+    for name in unused:
+        container.remove_item(name)
+    unlisted = {e.name for e in errors if e.name in needed and e.name not in listed}
+    for name in unlisted:
+        container.add_name_to_manifest(name)
+    return bool(unused or unlisted)
+
+
 #: What is corrected and how, by the class calibre has for the error. A correction gets the book and
-#: all errors of its class that one of the checks has found. It returns ``False`` if it did nothing.
+#: all errors for it that one of the checks has found. It returns ``False`` if it did nothing.
 CORRECTIONS = {
     'BadDestinationFragment': _missing_places,
     'CaseMismatch': _as_calibre,
@@ -228,6 +289,9 @@ CORRECTIONS = {
     'MimetypeMismatch': _file_types,
     'MissingNCXRef': _as_calibre,
     'NookCover': _as_calibre,
+    'Unmanifested': _unused_files,
+    'UnreferencedDoc': _unused_files,
+    'UnreferencedResource': _unused_files,
 }
 
 
@@ -265,18 +329,22 @@ def correct(container):
     busy = True
     while busy:
         busy, found = False, Counter()
+        if container.opf_name in container.dirtied:
+            # calibre sorts some errors by line, and a new entry has none until the file is read again
+            container.commit_item(container.opf_name)
         for check in _checks():
-            errors = {}
+            errors, new = {}, set()
             for error in check(container):
-                errors.setdefault(type(error).__name__, []).append(error)
-            for kind, all_of_it in errors.items():
-                found[kind] += len(all_of_it)
+                kind = type(error).__name__
+                found[kind] += 1
                 # calibre 6.7 has no name for a kind of error, but its first message is as good
-                names.setdefault(kind, getattr(all_of_it[0], 'RULE_NAME', '') or all_of_it[0].msg)
-                new = [e for e in all_of_it if (kind, e.name, e.msg) not in tried]
-                if kind in CORRECTIONS and new:
-                    tried.update((kind, e.name, e.msg) for e in new)
-                    busy = CORRECTIONS[kind](container, new) is not False or busy
+                names.setdefault(kind, getattr(error, 'RULE_NAME', '') or error.msg)
+                if kind in CORRECTIONS and (kind, error.name, error.msg) not in tried:
+                    new.add((kind, error.name, error.msg))
+                    errors.setdefault(CORRECTIONS[kind], []).append(error)
+            tried |= new
+            for correction, its_errors in errors.items():
+                busy = correction(container, its_errors) is not False or busy
         first = found if first is None else first
     if _text(container) != text:
         raise ValueError(_('the text of a page would have changed'))

@@ -206,6 +206,84 @@ def check_names(tmp):
     check('names', '<h1 id="%s">' % red in page, 'which means the same heading: %s' % red)
 
 
+def leftovers(tmp, cover=''):
+    """A book with files that nothing refers to, and some for which it only looks that way."""
+    from make_fixtures import CSS, build, epub_page, opf, page, png, svg_img
+    xhtml = 'application/xhtml+xml'
+    files = {
+        'style.css': CSS + '.nobody { background: url("pattern.png") }\n',
+        'old.css': CSS,
+        'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
+                               '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
+        'p1.xhtml': page('<p>One, from <a href="http://example.com/">example.com</a>. There is <a '
+                         'href="hidden.xhtml">more</a>. <img src="shown.png" alt="a"/></p>'),
+        'drawing.svg': svg_img(9, 9).replace(b'</svg>', b'<image xmlns:xlink="http://www.w3.org/1999/'
+                                             b'xlink" xlink:href="drawn.png"/></svg>'),
+        'hidden.xhtml': page('<p>More.</p>'),
+        # two pages that nothing else has a link to
+        'oldcover.xhtml': page('<p>The best book. <img src="best.png" alt="b"/> <a href="toc.xhtml">'
+                               'Contents</a></p>').replace('style.css', 'old.css'),
+        'toc.xhtml': page('<p>Contents: <a href="oldcover.xhtml">Cover</a> <a href="p1.xhtml">%s</a>'
+                          '</p>' % ('A long title. ' * 30)),
+        'letter.xhtml': page('<p>%s</p>\n<p><img src="letter.png" alt="c"/></p>' % ('To you. ' * 40)),
+        'regions.xhtml': epub_page('<nav epub:type="region-based"><ol><li><a href="p1.xhtml">1</a>'
+                                   '</li></ol></nav>'),
+        'first.xhtml': page('<p>First.</p>'), 'second.xhtml': page('<p>Second.</p>'),
+        'data.bin': b'data', 'example.com': b'example.com'}
+    pictures = ['best', 'cover', 'drawn', 'instead', 'letter', 'logo', 'pattern']
+    files.update({'%s.png' % name: png(9, 9) for name in pictures + ['shown']})
+    items = [('nav', 'nav.xhtml', xhtml, 'nav'), ('css', 'style.css', 'text/css'),
+             ('old', 'old.css', 'text/css'), ('svg', 'drawing.svg', 'image/svg+xml'),
+             ('data', 'data.bin', 'application/octet-stream'),
+             ('regions', 'regions.xhtml', xhtml, 'data-nav'),
+             ('two', 'first.xhtml', xhtml), ('two', 'second.xhtml', xhtml)]
+    items += [(name, name + '.xhtml', xhtml)
+              for name in ('p1', 'hidden', 'oldcover', 'toc', 'letter')]
+    items += [(name + '-png', name + '.png', 'image/png') for name in pictures]
+    files['content.opf'] = opf('3.0', items, ['p1', 'two', 'svg', 'data']).replace(
+        'application/octet-stream"', 'application/octet-stream" fallback="instead-png"').replace(
+        '</metadata>', cover + '</metadata>')
+    return shutil.move(build('leftovers.epub', files), os.path.join(tmp, 'leftovers.epub'))
+
+
+def check_leftovers(tmp):
+    print('\n=== files that nothing refers to ===')
+    book = leftovers(tmp)
+    before, files, led_to = findings(book), set(content(book)), links(book)
+    check('before', before == {'UnreferencedResource': 8, 'UnreferencedDoc': 6, 'Unmanifested': 3,
+                               'BadSpineMime': 2, 'DuplicateId': 1},
+          'files that calibre finds superfluous or not listed: %s' % dict(before))
+    res = process(book)
+    after, gone = findings(book), files - set(content(book))
+    check('leftovers', gone == {'old.css', 'logo.png', 'oldcover.xhtml', 'best.png', 'toc.xhtml',
+                                'example.com'},
+          'nobody ever sees these, so they are gone: %s, %s' % (sorted(gone),
+                                                               res['error'] or res['steps']))
+    # A drawing that is a page of the book, the picture in it, one that a reader may show instead of
+    # something else, a page with a link to it, one that tells readers of comics about the panels, one
+    # that has the id of another page, and one with a text that no reader shows, but that somebody has
+    # written, with its picture. And what is called a cover may be the one of a book that does not say
+    # which it is.
+    check('leftovers', after == {'UnreferencedResource': 5, 'UnreferencedDoc': 4, 'BadSpineMime': 2,
+                                 'DuplicateId': 1, 'Unmanifested': 1},
+          'the others are only said to be: %s' % dict(after))
+    check('leftovers', b'href="shown.png"' in content(book)['content.opf'],
+          'a picture that is shown but not listed is listed now')
+    check('leftovers', [link for link in links(book) if link in led_to] == links(book),
+          'every link leads where it did: %s' % links(book))
+    check('leftovers', not process(book)['rewritten_by'], 'another run has nothing to do')
+
+    book = leftovers(tmp, '<meta name="cover" content="logo-png"/>')
+    ops = {'remove_unused_css': True}
+    process(book, polish_ops=ops)
+    left = set(content(book))
+    check('leftovers', 'logo.png' in left and 'cover.png' not in left, 'the cover of a book stays')
+    check('leftovers', 'pattern.png' not in left,
+          'a picture goes together with the rule that used it')
+    check('leftovers', not process(book, polish_ops=ops)['rewritten_by'],
+          'and another run has nothing to do either')
+
+
 def check_dead_links(tmp):
     print('\n=== links to what is not there ===')
     book = dead_links(tmp)
@@ -317,6 +395,7 @@ def main():
     try:
         check_corrections(tmp)
         check_names(tmp)
+        check_leftovers(tmp)
         check_dead_links(tmp)
         check_off(tmp)
         check_failing(tmp)

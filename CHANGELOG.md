@@ -260,6 +260,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - links that differ from the file in upper and lower case, and links to files or places that do not
     exist
   - references to an `id` that is not there
+  - files that nothing in the book refers to, which are deleted, and files that it uses but does not
+    list in its manifest
   - a spine without its `toc.ncx`, and cover entries that a Nook cannot read
 - `tests/test_oracle.py`, which runs calibre's own *Tools → Check book* before and after the fix
   and fails if a warning or error class appears more often afterwards - the only suite that judges
