@@ -612,6 +612,26 @@ for standin, name in ((b"Einf--hrung", "Einf\u00fchrung"), (b"K--rnten", "K\u00e
 with open(unflagged, "wb") as f:
     f.write(archive)
 
+# ---- 24. characters written by their HTML names ----
+# "&nbsp;" and its like are not XML, but they are in many books, with the DOCTYPE that defines them
+# or without. An empty line made of one is nothing to read, so the image page and the cover are
+# still just that.
+build("entities.epub", {
+    "style.css": CSS,
+    "map.png": png(1200, 1800),
+    "cover.xhtml": page('<p>&nbsp;</p>\n<div>%s</div>' % plate,
+                        '\n    <meta name="calibre:cover" content="true"/>'),
+    "p1.xhtml": page('<p>One&nbsp;two &copy; <a href="gone.xhtml">three</a></p>').replace(
+        '<html', '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
+                 '"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">\n<html'),
+    "p2.xhtml": page('<p>&nbsp;</p>\n<div>%s</div>' % plate.replace('Map', 'Caf&eacute; &amp; Bar')),
+    "content.opf": opf("2.0", [("cover", "cover.xhtml", "application/xhtml+xml"),
+                               ("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("p2", "p2.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["cover", "p1", "p2"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

@@ -67,6 +67,15 @@ def same_name(name):
     return unicodedata.normalize('NFC', name).casefold()
 
 
+def parsed(data):
+    """The root element of a file. XHTML may use the names HTML has for characters, like
+    ``&nbsp;``, which ElementTree does not know."""
+    def spelled_out(m):
+        return html.unescape(m.group().decode()).encode('ascii', 'xmlcharrefreplace')
+    return ET.fromstring(re.sub(rb'&(?!(?:amp|lt|gt|quot|apos);)[a-z]\w*;', spelled_out, data,
+                                flags=re.I))
+
+
 def unresolved_refs(path):
     """Every href/src/xlink:href in the book that points at a file which is not there."""
     bad = []
@@ -148,7 +157,7 @@ def text_of(path):
             if not n.lower().endswith(('.xhtml', '.html', '.htm')):
                 continue
             try:
-                body = ET.fromstring(z.read(n)).find('{http://www.w3.org/1999/xhtml}body')
+                body = parsed(z.read(n)).find('{http://www.w3.org/1999/xhtml}body')
             except ET.ParseError:
                 continue
             for el in list(body.iter()) if body is not None else ():
@@ -175,7 +184,7 @@ def assert_sound(group, label, original, path, changed_entries, anchors_kept=Tru
             if not i.filename.endswith(('.xhtml', '.html', '.opf')):
                 continue
             try:
-                ET.fromstring(z.read(i.filename))
+                parsed(z.read(i.filename))
             except ET.ParseError as e:
                 malformed[i.filename] = e
 

@@ -12,8 +12,10 @@ Three groups:
   * idempotency- a second run must change nothing
 """
 
+import html
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,6 +46,15 @@ def check(name, cond, msg):
 
 def page(z, n):
     return z.read(n).decode('utf-8')
+
+
+def parsed(data):
+    """The root element of a file. XHTML may use the names HTML has for characters, like
+    ``&nbsp;``, which ElementTree does not know."""
+    def spelled_out(m):
+        return html.unescape(m.group().decode()).encode('ascii', 'xmlcharrefreplace')
+    return ET.fromstring(re.sub(rb'&(?!(?:amp|lt|gt|quot|apos);)[a-z]\w*;', spelled_out, data,
+                                flags=re.I))
 
 
 # ----------------------------------------------------------------------------------
@@ -179,7 +190,7 @@ def test_fixtures(workdir):
         for n in z.namelist():
             if n.endswith(('.xhtml', '.opf')):
                 try:
-                    ET.fromstring(z.read(n))
+                    parsed(z.read(n))
                 except ET.ParseError as e:
                     # a page may arrive broken, as long as it is not one this run wrote
                     check('xml', z.read(n) == original(workdir, f[:-len('.epub')], n),
@@ -459,6 +470,27 @@ def test_file_names(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_entities(workdir):
+    print('\n=== characters written by their HTML names ===')
+    res, z = fixed(workdir, 'entities')
+    want = original(workdir, 'entities', 'p1.xhtml').replace(
+        b'<a href="gone.xhtml">three</a>', b'<span>three</span>')
+    check('entities', z.read('p1.xhtml') == want, 'only the dead link changes in a page with text')
+    root = parsed(z.read('p2.xhtml'))
+    check('entities', root.findtext('.//%stitle' % SVG) == 'Caf\u00e9 & Bar',
+          'an image page is rebuilt, its description intact: %s' % res.ledger)
+    check('entities', res.cover_fixed, 'the cover is repaired: %s' % res.details)
+    check('entities', not res.notable_skips, 'nothing is unparsable: %s' % res.notable_skips)
+
+    text = '<p>&lt;b&gt; &amp;nbsp; <![CDATA[&nbsp;]]>&nbsp;&eacute;</p>'
+    root = fixer.parse_xhtml(text)
+    check('entities', root is not None and root.text == '<b> &nbsp; &nbsp;\u00a0\u00e9',
+          'what is not such a name is read as before: %r' % (root.text if root is not None else None))
+    check('entities', fixer.parse_xhtml('<p>&nothing;</p>') is None,
+          'a name HTML does not have is an error')
+
+
+# ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
     'image_pages': 56,
@@ -547,6 +579,7 @@ def main():
         test_rebuilt_pages(workdir)
         test_encodings(workdir)
         test_file_names(workdir)
+        test_entities(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:

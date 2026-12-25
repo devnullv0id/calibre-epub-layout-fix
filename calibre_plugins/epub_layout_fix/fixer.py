@@ -32,6 +32,7 @@ import re
 import struct
 import unicodedata
 import zipfile
+from html.entities import name2codepoint
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 
@@ -560,9 +561,22 @@ def content_documents(zf, names, opf_name):
     return found
 
 
+#: A character written by its name. CDATA sections are matched whole, since in there it is just text.
+_ENTITY_RE = re.compile(r'<!\[CDATA\[.*?\]\]>|&(\w+);', re.S)
+
+
 def parse_xhtml(text):
+    """The root element of a page, or ``None`` if the page is not well-formed.
+
+    Names like ``&nbsp;`` are HTML's. XML only knows them from a DOCTYPE, which books often leave
+    out and ElementTree does not look into, so they are replaced by their numbers here.
+    """
+    def by_number(m):
+        code = name2codepoint.get(m.group(1))
+        return '&#%d;' % code if code else m.group()
+
     try:
-        return ET.fromstring(text)
+        return ET.fromstring(_ENTITY_RE.sub(by_number, text))
     except ET.ParseError:
         return None
 

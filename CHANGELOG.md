@@ -63,6 +63,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   browser resolves.
 - A rebuilt page with `&` in its file name was not marked with `properties="svg"` in the manifest,
   which makes an EPUB 3 invalid.
+- Image pages and covers that contain `&nbsp;`, or any other character written by its HTML name, were
+  listed as `unparsable` and left as they were. They are repaired like any other page now. On a page
+  of text with a dead link, such a name even made the plugin give up the whole book.
 
 ### Added
 
