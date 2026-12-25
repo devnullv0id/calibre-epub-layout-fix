@@ -277,11 +277,11 @@ that calibre can read. A file is never converted over an EPUB that is there, nor
 nothing, so it works on EPUBs only; use `--dry-run` for anything else.
 
 Every layout setting has a flag (`--no-covers`, `--min-width 70`, and so on) starting from the
-value saved in calibre. A conversion goes by *Preferences → Conversion*, and in a library also by
-what was saved for the book when it was converted before. `--defaults` ignores the saved
-configuration so a script behaves the same on every machine. Books are reported as they finish,
-prefixed `[n/total]`, and a book that fails costs that book only. `--json` writes the full result
-including the ledger to stdout, with diagnostics on stderr.
+value saved in calibre, and so has the correction of errors (`--no-check-book`). A conversion goes by
+*Preferences → Conversion*, and in a library also by what was saved for the book when it was converted
+before. `--defaults` ignores the saved configuration so a script behaves the same on every machine.
+Books are reported as they finish, prefixed `[n/total]`, and a book that fails costs that book only.
+`--json` writes the full result including the ledger to stdout, with diagnostics on stderr.
 
 |code|meaning|
 |---|---|
@@ -290,15 +290,16 @@ including the ledger to stdout, with diagnostics on stderr.
 |2|the command line was wrong|
 |3|`--fail-on-change` was given and a book needs work|
 
-Polish, the EPUB 3 upgrade and beautify can fail without failing the book, since the layout fix is
-worth having without them. Such a stage is named on a `WARN` line and counted at the end.
+Polish, the EPUB 3 upgrade, the correction of errors and beautify can fail without failing the book,
+since the layout fix is worth having without them. Such a stage is named on a `WARN` line and counted
+at the end.
 
 Three behaviours differ from the buttons. Books are processed on a copy that replaces the original
 only once every stage has succeeded, so an interrupted run leaves nothing half-written. A result is
-kept when the fix changed something, when a conversion produced a book that did not exist before,
-or when `--polish` or `--beautify` was named and changed something; what they change by the settings
-saved in calibre is no reason to replace a book. And polish runs without *Embed referenced fonts* or
-*Download external resources*, which reach off the machine.
+kept when the fix or the correction of errors changed something, when a conversion produced a book
+that did not exist before, or when `--polish` or `--beautify` was named and changed something; what
+they change by the settings saved in calibre is no reason to replace a book. And polish runs without
+*Embed referenced fonts* or *Download external resources*, which reach off the machine.
 
 ## Undo
 

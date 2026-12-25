@@ -12,10 +12,11 @@ script and a book repaired from the button come out identical.
 Books are always processed on a copy, which takes the place of the original in one step once every
 stage has succeeded, so an interrupted run cannot leave a half-polished or half-written file behind.
 
-A result is kept when the layout fix changed something, when a conversion produced a book that did
-not exist before, or when a stage that was asked for by name (``--polish``, ``--beautify``) changed
-something. Not merely because the bytes differ: calibre packs every EPUB 3 with the current time, and
-a command line that wrote every book on every pass would churn a library forever.
+A result is kept when the layout fix or the corrections of what Check book finds changed something,
+when a conversion produced a book that did not exist before, or when a stage that was asked for by
+name (``--polish``, ``--beautify``) changed something. Not merely because the bytes differ: calibre
+packs every EPUB 3 with the current time, and a command line that wrote every book on every pass would
+churn a library forever.
 """
 
 from __future__ import annotations
@@ -141,6 +142,7 @@ def build_parser():
                       help="target EPUB version ('2' means leave the version alone)")
     _pair(pipe, 'polish', 'polish', "run calibre's polish stage with its saved operations")
     _pair(pipe, 'beautify', 'beautify', 'pretty-print every file in the book')
+    _pair(pipe, 'check-book', 'check_book', "correct the errors that calibre's Check book finds")
 
     st = p.add_argument_group('layout settings',
                               'each defaults to the setting saved in calibre')
@@ -202,7 +204,7 @@ def resolve_settings(opts, warnings):
 
 
 def resolve_pipeline(opts, warnings):
-    """-> ``(polish_ops or None, target_version, beautify)``.
+    """-> ``(polish_ops or None, target_version, beautify, check_book)``.
 
     The polish operations come back as they do for an automatic run, not as the conversion window
     left them. "Embed referenced fonts" copies matching fonts off this computer into the book and
@@ -211,11 +213,12 @@ def resolve_pipeline(opts, warnings):
     that. calibre's own Polish tool is there for anyone who wants them.
     """
     if opts.defaults:
-        polish_on, polish_ops, beautify, version = False, {}, False, '3'
+        polish_on, polish_ops, beautify, version, check_book = False, {}, False, '3', True
     else:
         polish_on, polish_ops = _saved_polish(warnings)
         beautify = _saved('beautify_enabled', False, warnings)
         version = _saved('target_epub_version', '3', warnings)
+        check_book = _saved('check_book_enabled', True, warnings)
 
     if opts.polish is not None:
         polish_on = opts.polish
@@ -225,7 +228,9 @@ def resolve_pipeline(opts, warnings):
         beautify = opts.beautify
     if opts.epub_version:
         version = opts.epub_version
-    return (dict(polish_ops) if polish_on else None), version, bool(beautify)
+    if opts.check_book is not None:
+        check_book = opts.check_book
+    return (dict(polish_ops) if polish_on else None), version, bool(beautify), check_book
 
 
 # -- gathering work ---------------------------------------------------------------------
@@ -344,10 +349,11 @@ def _put(source, target):
 def _worth_keeping(result, ctx):
     """Is there an output here that should replace what was there before?
 
-    The reasons to keep something are the deliberate ones: the layout fix did something, or the book
-    did not exist until this run converted it, or the user named a stage whose whole purpose is to
-    rewrite and it did. What a stage changes only because it is switched on in calibre goes with the
-    fix, and with nothing to fix it is no reason to replace a book.
+    The reasons to keep something are the deliberate ones: the layout fix did something, or errors
+    that Check book finds were corrected, or the book did not exist until this run converted it, or
+    the user named a stage whose whole purpose is to rewrite and it did. What polish or beautify
+    change only because they are switched on in calibre goes with the fix, and with nothing to fix it
+    is no reason to replace a book.
     """
     return bool(result.get('changed') or ctx['keep'].intersection(result['rewritten_by']))
 
@@ -661,8 +667,8 @@ def _emit(result, opts, out, n=None, total=None):
         out.write('%s  ok  %s: %s - %s%s\n'
                   % (tag, result['source'], verb, _describe(result), where))
     elif result.get('changed_on_disk') or result.get('would_change'):
-        # the layout was already sound, but converting, polishing or beautifying still rewrote
-        # the book, and that output is worth keeping
+        # the layout was already sound, but another stage still rewrote the book, and that output
+        # is worth keeping
         verb = 'would be rewritten' if opts.dry_run else 'rewritten'
         out.write('%s  ok  %s: no layout changes; %s by %s%s\n'
                   % (tag, result['source'], verb, _stages(result), where))
@@ -674,6 +680,8 @@ def _emit(result, opts, out, n=None, total=None):
             out.write('        %-7s %-14s %s%s\n'
                       % (entry.get('action', ''), entry.get('category', ''), entry.get('page', ''),
                          '  (%s)' % entry['reason'] if entry.get('reason') else ''))
+        for line in jobs.corrections(result):
+            out.write('        %s\n' % line)
 
 
 def report(results, opts, warnings, out):
@@ -765,17 +773,20 @@ def main(argv=None, out=None):
 
     warnings = []
     settings = resolve_settings(opts, warnings)
-    polish_ops, version, beautify = resolve_pipeline(opts, warnings)
+    polish_ops, version, beautify, check_book = resolve_pipeline(opts, warnings)
     ctx = {
         'job': {
             'settings': settings,
             'polish_ops': polish_ops,
             'target_version': version,
             'beautify': beautify,
+            'check_book': check_book,
             'dry_run': bool(opts.dry_run),
         },
-        # asked for by name on this run, so its output is the point rather than preparation
-        'keep': {stage for stage in ('convert', 'polish', 'beautify') if getattr(opts, stage)},
+        # the corrections are repairs like those of the layout. The others were asked for by name on
+        # this run, so their output is the point rather than preparation
+        'keep': {'check'} | {stage for stage in ('convert', 'polish', 'beautify')
+                             if getattr(opts, stage)},
     }
 
     try:

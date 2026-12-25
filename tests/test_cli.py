@@ -142,15 +142,17 @@ def check_settings():
           'with no flags the saved settings are used unchanged')
 
     opts = parser.parse_args(['--defaults', '--no-polish', 'x.epub'])
-    ops, version, beautify = cli.resolve_pipeline(opts, warnings)
+    ops, version, beautify, check_book = cli.resolve_pipeline(opts, warnings)
     check('settings', ops is None, '--no-polish means no polish operations')
+    check('settings', check_book is True, 'what Check book finds is corrected by default')
     opts = parser.parse_args(['--defaults', '--polish', '--epub-version', '2',
-                              '--beautify', 'x.epub'])
-    ops, version, beautify = cli.resolve_pipeline(opts, warnings)
+                              '--beautify', '--no-check-book', 'x.epub'])
+    ops, version, beautify, check_book = cli.resolve_pipeline(opts, warnings)
     check('settings', not ops and any('--polish' in w for w in warnings),
           '--polish says so if no operation is switched on: %r, %r' % (ops, warnings))
     check('settings', version == '2', '--epub-version reaches the pipeline')
     check('settings', beautify is True, '--beautify reaches the pipeline')
+    check('settings', check_book is False, 'and so does --no-check-book')
 
     # "Embed referenced fonts" copies fonts off this machine into the book and "Download external
     # resources" fetches remote URLs. config.AUTO_POLISH_EXCLUDED already rules both out of
@@ -161,7 +163,7 @@ def check_settings():
         prefs['polish_ops'] = {k: True for k in
                                list(AUTO_POLISH_EXCLUDED) + ['remove_unused_css']}
         prefs['polish_enabled'] = True
-        ops, _v, _b = cli.resolve_pipeline(parser.parse_args(['x.epub']), warnings)
+        ops, _v, _b, _c = cli.resolve_pipeline(parser.parse_args(['x.epub']), warnings)
         leaked = sorted(k for k in AUTO_POLISH_EXCLUDED if (ops or {}).get(k))
         check('settings', not leaked,
               'the command line never runs %s: leaked %r'
@@ -353,6 +355,17 @@ def check_fix_in_place(tmp):
     code, out = run(['--beautify', plain])
     check('fix', digest(plain) == settled and 'nothing to do' in out,
           'a book that is beautified already is left alone: %s' % out.strip().splitlines()[0])
+
+    # what Check book finds is a fault like those of the layout, so nobody has to ask for this stage
+    faulty = os.path.join(tmp, 'books', 'badimg.epub')
+    for args, said in ((['--no-check-book'], 'nothing to do'),
+                       (['-v'], 'rewritten by the Check book corrections'), ([], 'nothing to do')):
+        before = digest(faulty)
+        code, out = run(args + [faulty])
+        check('fix', said in out and (digest(faulty) != before) == ('rewritten' in said),
+              'a book with a wrong file type, %s: %s' % (' '.join(args) or 'once more', out.strip()))
+        check('fix', ('        Check book, corrected: ' in out) == ('-v' in args),
+              '-v lists what was corrected')
 
 
 def check_long_name(tmp):
@@ -678,12 +691,13 @@ def check_failed_stage(tmp):
     check('stage', digest(book) != before and 'fixed - 1 image page(s)' in out,
           'the layout is repaired all the same:\n%s' % out)
     check('stage', code == 0, 'so the book has not failed (exit %s)' % code)
-    for stage in ('polishing', 'the EPUB 3 upgrade', 'beautifying'):
+    for stage in ('polishing', 'the EPUB 3 upgrade', 'the Check book corrections', 'beautifying'):
         check('stage', 'WARN  %s: %s failed: ' % (book, stage) in out, '%s is named' % stage)
     check('stage', '1 book(s) with a stage that failed' in out, 'and the summary counts the book')
 
     build()
-    code, out = run(['-q', '--defaults', '--beautify', '--epub-version', '2', book])
+    code, out = run(['-q', '--defaults', '--beautify', '--no-check-book', '--epub-version', '2',
+                     book])
     check('stage', out.startswith('WARN') and 'beautifying failed' in out and out.count('\n') == 1,
           '-q shows it as well, and nothing else: %r' % out)
 
