@@ -321,6 +321,11 @@ def check_fix_in_place(tmp):
     plain = os.path.join(tmp, 'books', 'smallimg.epub')
     run([plain])
     settled = digest(plain)
+    for args, wanted in (([], 0), (['--beautify'], 3)):
+        code, out = run(['--dry-run', '--fail-on-change'] + args + [plain])
+        check('fix', code == wanted and ('would be rewritten' in out) == bool(wanted),
+              'a dry run says beforehand what a run %s would do (exit %s): %s'
+              % (' '.join(args), code, out.strip().splitlines()[0]))
     code, out = run(['--beautify', plain])
     check('fix', digest(plain) != settled,
           '--beautify keeps its output on a book needing no layout repair: %s'
@@ -450,6 +455,12 @@ def check_convert(tmp):
           % out.strip().splitlines()[0])
     check('convert', '--dry-run' in out, 'it points at the mode that does work')
     check('convert', code == 0, 'and it is a skip, not a failure (exit %s)' % code)
+
+    code, out = run(['--convert', '--no-covers', '--dry-run', '--fail-on-change', src])
+    check('convert', code == 3 and 'would be rewritten by the conversion' in out
+          and '1 needing work' in out,
+          'a dry run counts a book that a real one would write, whatever the reason (exit %s): %s'
+          % (code, out.strip().splitlines()[0]))
 
     code, out = run(['--convert', src])
     produced = os.path.join(tmp, 'books', 'plain.epub')

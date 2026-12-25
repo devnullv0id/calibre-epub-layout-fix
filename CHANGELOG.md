@@ -178,6 +178,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--from-format` did nothing without `--convert`, nor for files, `--search` did nothing beside `--ids`,
   and neither they nor `--all` did anything without a `--library`. Each of these is an error now, like
   the other combinations that cannot work.
+- `--dry-run` said *nothing to do*, and `--fail-on-change` stayed at 0, for a book that a real run
+  would have converted, polished or beautified without any layout repair. It counts such a book now.
 - With `--polish` or `--beautify`, every run wrote every book again, because calibre packs an EPUB 3
   with the current time. A book they do not change is left alone now, and the line about a rewritten
   book only names what has changed it.

@@ -435,12 +435,12 @@ def _one_file(path, ctx, opts, out, claimed, epubs):
         result = run_one(job, opts, out)
         result['source'] = path
 
-        if opts.report or opts.dry_run or result.get('error'):
+        if opts.report or result.get('error'):
             return result
 
         changed = _worth_keeping(result, ctx)
-        result['changed_on_disk'] = changed
-        if changed:
+        result['would_change' if opts.dry_run else 'changed_on_disk'] = changed
+        if changed and not opts.dry_run:
             # An existing .bak is from an earlier run and is therefore closer to the original
             # than anything this one could save. Leave it alone.
             if opts.backup and final == path and os.path.exists(path):
@@ -525,12 +525,12 @@ def _one_book(db, book_id, ctx, opts, out):
         result = run_one(job, opts, out)
         result['source'] = label
 
-        if opts.report or opts.dry_run or result.get('error'):
+        if opts.report or result.get('error'):
             return result
 
         changed = _worth_keeping(result, ctx)
-        result['changed_on_disk'] = changed
-        if changed:
+        result['would_change' if opts.dry_run else 'changed_on_disk'] = changed
+        if changed and not opts.dry_run:
             # The same call calibre's Polish action makes, so Restore original works - but only
             # when there is nothing saved yet. calibre overwrites, and an ORIGINAL_EPUB from an
             # earlier run is the one worth keeping.
@@ -638,11 +638,12 @@ def _emit(result, opts, out, n=None, total=None):
         verb = 'would fix' if (opts.report or opts.dry_run) else 'fixed'
         out.write('%s  ok  %s: %s - %s%s\n'
                   % (tag, result['source'], verb, _describe(result), where))
-    elif result.get('changed_on_disk'):
+    elif result.get('changed_on_disk') or result.get('would_change'):
         # the layout was already sound, but converting, polishing or beautifying still rewrote
         # the book, and that output is worth keeping
-        out.write('%s  ok  %s: no layout changes; rewritten by %s%s\n'
-                  % (tag, result['source'], _stages(result), where))
+        verb = 'would be rewritten' if opts.dry_run else 'rewritten'
+        out.write('%s  ok  %s: no layout changes; %s by %s%s\n'
+                  % (tag, result['source'], verb, _stages(result), where))
     else:
         out.write('%s  ok  %s: nothing to do\n' % (tag, result['source']))
 
@@ -659,7 +660,8 @@ def report(results, opts, warnings, out):
     The per-book lines have already been printed by :func:`_emit` as each one finished.
     """
     failed = [r for r in results if r.get('error')]
-    needs = [r for r in results if r.get('changed') and not r.get('error')]
+    needs = [r for r in results
+             if (r.get('changed') or r.get('would_change')) and not r.get('error')]
 
     if opts.as_json:
         json.dump({'books': results, 'warnings': warnings,
