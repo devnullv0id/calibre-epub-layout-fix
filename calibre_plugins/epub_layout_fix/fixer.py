@@ -804,11 +804,11 @@ def _stylesheet_rules(zf, entry, names, root):
     return rules
 
 
-def _style_chain(el, body, parents):
-    """``el`` with everything around it up to the body, outermost first, described the way
+def _style_chain(el, parents):
+    """``el`` with everything around it, outermost first, described the way
     :func:`computed_styles` expects."""
     chain_els = [el]
-    while el is not body and el in parents:
+    while el in parents:
         el = parents[el]
         chain_els.append(el)
     chain_els.reverse()
@@ -841,11 +841,11 @@ def shows_text(zf, entry, names):
     if body is None:
         return False
     rules = _stylesheet_rules(zf, entry, names, root)
-    parents = {c: p for p in body.iter() for c in p}
+    parents = {c: p for p in root.iter() for c in p}
     for el in body.iter():
         if not ((el.text or '') + ''.join(child.tail or '' for child in el)).strip():
             continue
-        chain = _style_chain(el, body, parents)
+        chain = _style_chain(el, parents)
         if (not any(node['tag'] in UNSEEN_TAGS for node in chain)
                 and not any(style.get('display') == 'none'
                             for style in computed_styles(chain, rules))):
@@ -869,7 +869,7 @@ def _least(*sizes):
     return min(size for size in sizes if size)
 
 
-def _inside_box(node, style, room, tall, is_body):
+def _inside_box(node, style, room, tall):
     """The width and the height a box has for what is in it, both as :func:`_length` has them."""
     if style.get('display', 'inline' if node['tag'] in INLINE_TAGS else 'block') == 'inline':
         return room, tall
@@ -879,8 +879,8 @@ def _inside_box(node, style, room, tall, is_body):
     if style.get('box-sizing') == 'border-box':                # the padding is part of both
         width, most = [size and (size[0] - padding, size[1]) for size in (width, most)]
     if not width:
-        # widths are relative to the column, and the margins of the body are what makes it one
-        width = room[0] - (0 if is_body else margin + padding), room[1]
+        # widths are relative to the column, and the margins of the page are what makes it one
+        width = room[0] - (0 if node['tag'] in ('html', 'body') else margin + padding), room[1]
     width, fixed = _least(width, most)
     height = _length(style.get('height'), tall) or tall
     return (max(width, 0), fixed), _least(height, _length(style.get('max-height'), tall))
@@ -914,7 +914,7 @@ def _step(node, size, room):
     return '%s=%g%%' % (node['tag'], round(100 * size[0] / (room[0] or 1), 2))
 
 
-def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percent):
+def _measure_image(zf, entry, names, parents, rules, img, min_width_percent):
     """Resolve the cascade for one image and decide whether it is displayed full-page.
 
     -> a dict with ``src``, ``dims`` and ``full_page``, or one carrying ``skip`` when the image or
@@ -935,7 +935,7 @@ def _measure_image(zf, entry, names, body, parents, rules, img, min_width_percen
                          "could not read dimensions of '%s' (%s)"
                          % (img_entry.split('/')[-1], ext), None)}
 
-    chain = _style_chain(img, body, parents)
+    chain = _style_chain(img, parents)
     comp = computed_styles(chain, rules)
     full_page, reason = _shows_full_page(chain, comp, img, dims, min_width_percent)
     other = computed_styles(chain, rules, doubtful=True)
@@ -966,7 +966,7 @@ def _shows_full_page(chain, comp, img, dims, min_width_percent):
     # would misread deliberate ornaments as full-page images.
     room, tall, steps = (PAGE_WIDTH, False), (PAGE_HEIGHT, False), []
     for node, style in zip(chain[:-1], comp):
-        inside, tall = _inside_box(node, style, room, tall, node is chain[0])
+        inside, tall = _inside_box(node, style, room, tall)
         if inside != room:
             steps.append(_step(node, inside, room))
         room = inside
@@ -1132,10 +1132,10 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
         return None
 
     rules = _stylesheet_rules(zf, entry, names, root)
-    parents = {c: p for p in body.iter() for c in p}
+    parents = {c: p for p in root.iter() for c in p}
 
     def measure(img):
-        return _measure_image(zf, entry, names, body, parents, rules, img, min_width_percent)
+        return _measure_image(zf, entry, names, parents, rules, img, min_width_percent)
 
     # Preserve every id: the TOC or page-list can link to "page.xhtml#anchor", and replacing
     # the markup wholesale would break those destinations. <a name> is an older way to say the

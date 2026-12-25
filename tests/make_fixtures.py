@@ -470,7 +470,7 @@ def guide(cover):
 
 # The heading is there for the table of contents only. Nobody sees it, so this is a plain cover.
 build("guidecover.epub", {
-    "style.css": CSS + '.toc-only { display: none }',
+    "style.css": CSS + 'html .toc-only { display: none }',
     "cover.png": png(1200, 1800),
     "front.xhtml": page('<h1 class="toc-only">Cover</h1>\n'
                         '<div><img src="cover.png" alt="Cover"/></div>'),
@@ -721,6 +721,8 @@ sizes = {
     "small-child-far.xhtml": sized('.top > div img { width: 30%; }',
                                    '<div class="top"><div>%s</div></div>' % IMAGE),
     "full-grandchild.xhtml": sized('body > img { width: 30%; }'),
+    "small-from-html.xhtml": sized('html > body img { width: 30%; } img { width: 100%; }'),
+    "small-html.xhtml": sized('html { width: 30%; } img { width: 100%; }'),
     "full-inline.xhtml": sized('img { width: 30%; }', styled('width: 90%')),
     "full-inline-important.xhtml": sized('', styled('width: 90% !important')),
     "full-both-important.xhtml": sized('img { width: 30% !important; }',
