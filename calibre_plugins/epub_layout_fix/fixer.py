@@ -883,9 +883,14 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
         return _measure_image(zf, entry, names, body, parents, rules, img, min_width_percent)
 
     # Preserve every id: the TOC or page-list can link to "page.xhtml#anchor", and replacing
-    # the markup wholesale would break those destinations.
+    # the markup wholesale would break those destinations. <a name> is an older way to say the
+    # same, so it counts as one.
     body_id = body.get('id')
-    anchor_ids = [el.get('id') for el in body.iter() if el.get('id') and el.get('id') != body_id]
+    anchor_ids = []
+    for el in body.iter():
+        for a in (el.get('id'), el.get('name') if el.tag in (XH + 'a', 'a') else None):
+            if a and a != body_id and a not in anchor_ids:
+                anchor_ids.append(a)
     title = _title_of(root) or posixpath.splitext(posixpath.basename(entry))[0]
     lang = next((el.get(name) for el in (body, root) for name in (XML_LANG, 'lang')
                  if el.get(name)), None)

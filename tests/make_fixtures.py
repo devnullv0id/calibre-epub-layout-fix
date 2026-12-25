@@ -525,6 +525,20 @@ build("german.epub", {
                                ("img", "map.png", "image/png")], ["p1", "p2"]),
 })
 
+# ---- 20. the older way to name a place on a page ----
+# <a name> does the same as an id. The last one has both, as XHTML 1.0 asks for, and must not come
+# out with the same id twice.
+build("namedanchor.epub", {
+    "style.css": CSS,
+    "map.png": png(1200, 1800),
+    "p1.xhtml": page('<p><a href="p2.xhtml#plate">Plate</a> <a href="p2.xhtml#map">Map</a></p>'),
+    "p2.xhtml": page('<div><a name="plate"></a><a id="map" name="map"></a>%s</div>' % plate),
+    "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("p2", "p2.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["p1", "p2"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

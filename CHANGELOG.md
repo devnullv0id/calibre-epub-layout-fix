@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rebuilt pages keep their own language and title. They all claimed to be English, so a screen
   reader read the image description of a German book in an English voice, and had the file name for
   a title.
+- Links into a rebuilt page that used the older `<a name>` instead of an `id` led nowhere.
 - A dead link that became plain text lost its `id`, so every working link to that spot broke. It
   keeps its `id` or `name` now, along with its class, language and style.
 - Removing the only entry of the landmarks list left an empty `<ol>` behind, which is not valid in

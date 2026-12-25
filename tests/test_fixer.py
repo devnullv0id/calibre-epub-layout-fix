@@ -348,6 +348,13 @@ def test_rebuilt_pages(workdir):
         got = root.findtext('%shead/%stitle' % (XH, XH))
         check('german', got == title, '%s: title %r (expected %r)' % (entry, got, title))
 
+    # ---- places named the old way ----
+    _res, z = fixed(workdir, 'namedanchor')
+    t = page(z, 'p2.xhtml')
+    ids = [el.get('id') for el in ET.fromstring(t).iter(XH + 'span')]
+    check('namedanchor', '<svg' in t and ids == ['plate', 'map'],
+          'every <a name> is still there to link to, once: %s' % ids)
+
 
 # ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
