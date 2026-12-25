@@ -354,6 +354,29 @@ def check_fix_in_place(tmp):
           'a book that is beautified already is left alone: %s' % out.strip().splitlines()[0])
 
 
+def check_long_name(tmp):
+    """Windows allows 260 characters for a path, unless that was changed, and the temporary folder
+    takes its share. So the working copy must not have the name of the book."""
+    print('\n=== a long file name ===')
+    from calibre_plugins.epub_layout_fix import cli
+    name = 'x' * 120 + '.epub'
+    folder = os.path.join(tmp, 'long')
+    os.makedirs(folder)
+    shutil.copy(os.path.join(tmp, 'books', 'anchors.epub'), os.path.join(folder, name))
+
+    real, paths = cli.run_one, []
+    cli.run_one = lambda job, opts, out: paths.append(job['path']) or real(job, opts, out)
+    try:
+        code, out = run(['--json', os.path.join(folder, name)])
+    finally:
+        cli.run_one = real
+    book = json.loads(out[out.index('{'):])['books'][0]
+    check('long', code == 0 and len(os.path.basename(paths[0])) < 20,
+          'it is worked on under a short one: %s' % os.path.basename(paths[0]))
+    check('long', book['name'] == name and book['written'] == os.path.join(folder, name),
+          'which is not what the result says')
+
+
 def check_swap(tmp):
     """The finished book takes the place of the old one in one step. Nothing is ever written over a
     book, so a full disk or an abort in the middle cannot leave half of one."""
@@ -831,6 +854,7 @@ def main():
         check_report(tmp)
         check_dry_run(tmp)
         check_fix_in_place(tmp)
+        check_long_name(tmp)
         check_swap(tmp)
         check_output_dir(tmp)
         check_convert(tmp)

@@ -434,7 +434,7 @@ def _one_file(path, ctx, opts, out, claimed, epubs):
     claimed[key] = path
 
     tmpdir = tempfile.mkdtemp(prefix='eplf-cli-')
-    work = os.path.join(tmpdir, base)
+    work = os.path.join(tmpdir, 'book.epub')                   # its own name can be too long here
     try:
         if not converting:
             shutil.copy2(path, work)
@@ -448,7 +448,7 @@ def _one_file(path, ctx, opts, out, claimed, epubs):
             # nothing is written, so the report reads the original rather than a copy
             job['path'] = path
         result = run_one(job, opts, out)
-        result['source'] = path
+        result.update(source=path, name=base)
 
         if opts.report or result.get('error'):
             return result

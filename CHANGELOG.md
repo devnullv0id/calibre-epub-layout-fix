@@ -178,6 +178,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--from-format` did nothing without `--convert`, nor for files, `--search` did nothing beside `--ids`,
   and neither they nor `--all` did anything without a `--library`. Each of these is an error now, like
   the other combinations that cannot work.
+- Books with a file name of about 180 characters or more could not be worked on under Windows with its
+  default limit for paths, which the copy in the temporary folder went over.
 - Names with wildcards such as `*.azw3`, as in the examples of the README, did not work on Windows,
   where the program has to look for the files itself.
 - The command line converted books with calibre's built-in settings. What you had set under
