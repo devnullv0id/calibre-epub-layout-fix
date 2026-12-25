@@ -257,6 +257,9 @@ diagnostics on stderr.
 |2|the command line was wrong|
 |3|`--fail-on-change` was given and a book needs work|
 
+Polish, the EPUB 3 upgrade and beautify can fail without failing the book, since the layout fix is
+worth having without them. Such a stage is named on a `WARN` line and counted at the end.
+
 Three behaviours differ from the buttons. Books are processed on a copy that replaces the original
 only once every stage has succeeded, so an interrupted run leaves nothing half-written. A result is
 kept when the fix changed something, when a conversion produced a book that did not exist before,

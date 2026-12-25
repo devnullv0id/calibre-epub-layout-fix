@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAILURES = []
@@ -367,7 +368,8 @@ def check_robustness(tmp):
 
     code, out = run([good_a, bad, good_b])
     check('rough', code == 1, 'a failed book makes the run exit 1 (got %s)' % code)
-    check('rough', 'FAIL' in out, 'it is reported as a failure')
+    check('rough', 'FAIL' in out and 'WARN' not in out,
+          'it is reported as a failure, and not once more for every stage')
     check('rough', out.count('  ok  ') == 2, 'and the books either side still ran:\n%s' % out)
     check('rough', '2 book(s)' not in out and '3 book(s)' in out,
           'the summary counts all three: %s'
@@ -428,6 +430,35 @@ def check_refused(tmp):
     check('refused', json_code == 1 and data['failed'] == 1 and data['books'][0]['error'],
           '--json says the same: %r' % data['books'][0]['error'])
     check('refused', digest(book) == before, 'the book is left as it was')
+
+
+def check_failed_stage(tmp):
+    """A stage that does not work costs the book that stage, and it has to be said which one."""
+    print('\n=== a stage that fails ===')
+    book = os.path.join(tmp, 'books', 'nocontainer.epub')
+
+    def build():
+        # calibre cannot open a book without this file, the layout fix can
+        with zipfile.ZipFile(os.path.join(tmp, 'books', 'epub2.epub')) as zin:
+            with zipfile.ZipFile(book, 'w') as zout:
+                for info in zin.infolist():
+                    if info.filename != 'META-INF/container.xml':
+                        zout.writestr(info, zin.read(info))
+
+    build()
+    before = digest(book)
+    code, out = run(['--defaults', '--polish', '--beautify', book])
+    check('stage', digest(book) != before and 'fixed - 1 image page(s)' in out,
+          'the layout is repaired all the same:\n%s' % out)
+    check('stage', code == 0, 'so the book has not failed (exit %s)' % code)
+    for stage in ('polishing', 'the EPUB 3 upgrade', 'beautifying'):
+        check('stage', 'WARN  %s: %s failed: ' % (book, stage) in out, '%s is named' % stage)
+    check('stage', '1 book(s) with a stage that failed' in out, 'and the summary counts the book')
+
+    build()
+    code, out = run(['-q', '--defaults', '--beautify', '--epub-version', '2', book])
+    check('stage', out.startswith('WARN') and 'beautifying failed' in out and out.count('\n') == 1,
+          '-q shows it as well, and nothing else: %r' % out)
 
 
 def check_library(tmp):
@@ -546,6 +577,7 @@ def main():
         check_convert(tmp)
         check_robustness(tmp)
         check_refused(tmp)
+        check_failed_stage(tmp)
         check_library(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

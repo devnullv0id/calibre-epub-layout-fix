@@ -710,6 +710,19 @@ def check_flagging(legacy_db, tmp):
           "a search the user typed is left alone: %r" % gui.search.current_text)
 
 
+def summary_of(act, results):
+    """What the user is told after an automatic run, which only shows the summary if there is
+    something to tell. -> ``(text, details)``, both empty if it stays closed"""
+    from calibre_plugins.epub_layout_fix import ui
+    shown, real = [], ui.info_dialog
+    ui.info_dialog = lambda *a, **k: shown.append((a[2], k.get('det_msg') or ''))
+    try:
+        act._report(results, silent=True)
+    finally:
+        ui.info_dialog = real
+    return shown[0] if shown else ('', '')
+
+
 def check_refused_book(legacy_db, tmp):
     """A book whose repaired copy fails the check has failed, and the summary has to say so."""
     print('\n=== a refused book ===')
@@ -725,21 +738,17 @@ def check_refused_book(legacy_db, tmp):
                            add_duplicates=True)[0][0]
 
     specs, _missing = act._epub_jobs([book_id])
-    real_verify, real_info = fixer.verify_epub, ui.info_dialog
-    shown = []
+    real = fixer.verify_epub
     fixer.verify_epub = lambda *a: ['not well-formed XML: p1.xhtml']
-    ui.info_dialog = lambda *a, **k: shown.append((a[2], k.get('det_msg') or ''))
     try:
         result = jobs.run_single(specs[0])
-        act._commit_results([result])
-        # silent, as after an import: a run with nothing to do only shows in the status bar
-        act._report([result], silent=True)
     finally:
-        fixer.verify_epub, ui.info_dialog = real_verify, real_info
+        fixer.verify_epub = real
+    act._commit_results([result])
 
-    check('refused', shown and not gui.status_bar.messages,
+    text, details = summary_of(act, [result])
+    check('refused', text and not gui.status_bar.messages,
           'the summary is shown, not "nothing to do": %r' % gui.status_bar.messages)
-    text, details = shown[0] if shown else ('', '')
     check('refused', 'Failed: 1' in text and 'Refused Book: ' in text,
           'the book is listed as failed:\n%s' % text)
     check('refused', 'Full-page images rewritten: 0' in text, 'its repairs do not count as done')
@@ -747,6 +756,43 @@ def check_refused_book(legacy_db, tmp):
           'the details say what was wrong with the copy: %r' % details)
     check('refused', 'ORIGINAL_EPUB' not in {f.upper() for f in db.formats(book_id)},
           'nothing was written to the library')
+
+
+def check_failed_stage(legacy_db, tmp):
+    """A stage that does not work costs the book that stage, and the summary has to name it."""
+    print('\n=== a stage that fails ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import jobs, ui
+
+    db = legacy_db.new_api
+    gui = FakeGui(legacy_db)
+    act = ui.FixLayoutQuickGui(gui, None)
+    act.gui = gui
+
+    # calibre cannot open a book without its container.xml, the layout fix can
+    broken = os.path.join(tmp, 'nocontainer.epub')
+    with zipfile.ZipFile(make_broken_epub(os.path.join(tmp, 'whole.epub'))) as zin:
+        with zipfile.ZipFile(broken, 'w') as zout:
+            for info in zin.infolist():
+                if info.filename != 'META-INF/container.xml':
+                    zout.writestr(info, zin.read(info))
+    book_id = db.add_books([(Metadata('No Container', ['X']), {'EPUB': broken})],
+                           add_duplicates=True)[0][0]
+
+    def run():
+        spec = act._epub_jobs([book_id])[0][0]
+        result = jobs.run_single(dict(spec, polish_ops={'smarten_punctuation': True}))
+        act._commit_results([result])
+        return result, summary_of(act, [result])[0]
+
+    result, text = run()
+    check('stage', result['changed'] and not result['error'],
+          'the layout is repaired all the same: %s' % (result['error'] or result['details']))
+    check('stage', 'Stages that failed: 1' in text and 'No Container: polishing failed: ' in text,
+          'the summary names the stage:\n%s' % text)
+    result, text = run()
+    check('stage', not result['changed'] and 'polishing failed' in text,
+          'and does so when there was nothing to repair:\n%s' % text)
 
 
 def check_import_watcher(db, make_epub, tmp):
@@ -919,6 +965,9 @@ def main():
 
         # --- a book the plugin damaged and therefore left alone ------------------------
         check_refused_book(ldb, tmp)
+
+        # --- a stage that fails on a book that is repaired regardless ------------------
+        check_failed_stage(ldb, tmp)
 
         # --- the automatic run on import -----------------------------------------------
         check_import_watcher(db, make_broken_epub, tmp)

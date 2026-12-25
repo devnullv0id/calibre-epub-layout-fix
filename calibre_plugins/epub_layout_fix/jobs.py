@@ -226,6 +226,24 @@ def as_dict(path, steps, result, error):
     return d
 
 
+#: What the stages before the layout fix are called where the user reads about them.
+STAGE_NAMES = {'convert': _('the conversion'), 'polish': _('polishing'),
+               'upgrade': _('the EPUB 3 upgrade'), 'beautify': _('beautifying')}
+
+
+def failed_stages(result):
+    """The stages that did not work on a book that went through regardless, each with the reason.
+
+    The layout fix is worth keeping without them, so they do not make a book a failed one. But they
+    were asked for, so whatever reports a run has to say that they are missing.
+    """
+    if result.get('error'):
+        return []
+    return [_('%(stage)s failed: %(why)s') % {'stage': STAGE_NAMES[stage], 'why': why}
+            for stage, ok, why in result.get('steps', ())
+            if not ok and stage in ('polish', 'upgrade', 'beautify')]
+
+
 def run_report(job, notifications=None, abort=None, log=None):
     """Classify one book and change nothing.
 

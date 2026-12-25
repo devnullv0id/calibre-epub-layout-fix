@@ -589,13 +589,10 @@ def _describe(result):
     return ', '.join(bits) or 'no changes needed'
 
 
-STAGE_NAMES = {'convert': 'the conversion', 'polish': 'polishing',
-               'upgrade': 'the EPUB 3 upgrade', 'beautify': 'beautifying'}
-
-
 def _stages(result):
     """Which pipeline stages ran, for the line about a book the layout fix left alone."""
-    names = [STAGE_NAMES[s[0]] for s in result.get('steps', ()) if s[0] in STAGE_NAMES and s[1]]
+    names = [jobs.STAGE_NAMES[s[0]] for s in result.get('steps', ())
+             if s[0] in jobs.STAGE_NAMES and s[1]]
     return ', '.join(names) or 'the pipeline'
 
 
@@ -613,6 +610,8 @@ def _emit(result, opts, out, n=None, total=None):
         if not opts.quiet:
             out.write('%sSKIP  %s: %s\n' % (tag, result['source'], result['skipped_reason']))
         return
+    for failure in jobs.failed_stages(result):
+        out.write('%sWARN  %s: %s\n' % (tag, result['source'], failure))
     if result.get('error'):
         out.write('%sFAIL  %s: %s\n'
                   % (tag, result['source'], result['error'].strip().splitlines()[-1]))
@@ -661,6 +660,9 @@ def report(results, opts, warnings, out):
         noun = 'needing work' if (opts.report or opts.dry_run) else 'with layout repairs'
         out.write('\n%d book(s), %d %s, %d failed\n'
                   % (len(results), len(needs), noun, len(failed)))
+        incomplete = [r for r in results if jobs.failed_stages(r)]
+        if incomplete:
+            out.write('%d book(s) with a stage that failed\n' % len(incomplete))
         written = [r for r in results if r.get('written')]
         if written and not (opts.report or opts.dry_run):
             out.write('%d file(s) written\n' % len(written))

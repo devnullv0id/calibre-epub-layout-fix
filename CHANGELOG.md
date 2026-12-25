@@ -74,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy does not pass the check at the end, the book stays as it was, but neither the summary nor the
   exit code of the command line said so. It is listed as failed now, with what was wrong, and its
   repairs are no longer counted as done.
+- A polish, EPUB 3 upgrade or beautify that failed was never mentioned, so the book looked as if it
+  had been done. The summary and the command line name the stage and the reason now.
 
 ### Added
 

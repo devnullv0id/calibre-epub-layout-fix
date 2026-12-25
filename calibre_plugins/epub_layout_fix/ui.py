@@ -402,6 +402,12 @@ class _BaseGui(InterfaceAction):
             lines.append(_('Failed: %d') % len(failed))
             for r in failed[:20]:
                 lines.append('   %s: %s' % (r.get('title') or r['name'], r['error']))
+        stages = [(r, failure) for r in results for failure in jobs_module.failed_stages(r)]
+        if stages:
+            lines.append('')
+            lines.append(_('Stages that failed: %d') % len(stages))
+            for r, failure in stages[:20]:
+                lines.append('   %s: %s' % (r.get('title') or r['name'], failure))
 
         detail = []
         for r in results:
@@ -424,7 +430,7 @@ class _BaseGui(InterfaceAction):
         else:
             self._unflag_books(touched)
 
-        if silent and not changed and not failed:
+        if silent and not changed and not failed and not stages:
             self.gui.status_bar.show_message(
                 _('Layout fix: nothing to do for %d book(s)') % len(results), 5000)
             return
