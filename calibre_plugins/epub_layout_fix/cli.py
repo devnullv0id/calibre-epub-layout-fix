@@ -555,12 +555,10 @@ def _one_book(db, book_id, ctx, opts, out):
         if changed and not opts.dry_run:
             # The same call calibre's Polish action makes, so Restore original works - but only
             # when there is nothing saved yet. calibre overwrites, and an ORIGINAL_EPUB from an
-            # earlier run is the one worth keeping.
+            # earlier run is the one worth keeping. If it fails, nothing is written: calibre writes a
+            # format in place, which on a full disk costs the book.
             if 'ORIGINAL_EPUB' not in {f.upper() for f in (db.formats(book_id) or ())}:
-                try:
-                    db.save_original_format(book_id, 'EPUB')
-                except Exception:                              # noqa: BLE001 - no EPUB yet
-                    pass
+                db.save_original_format(book_id, 'EPUB')
             with open(work, 'rb') as f:
                 db.add_format(book_id, 'EPUB', f, run_hooks=False)
             result['written'] = 'library #%d' % book_id

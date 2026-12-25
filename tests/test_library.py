@@ -567,6 +567,20 @@ def check_saving(legacy_db, tmp):
         check('save', content(three, 'ORIGINAL_EPUB') == pristine,
               'the first of them kept the original')
 
+        # --- without that, nothing is replaced ------------------------------------------
+        def no_space(*args):
+            raise OSError(28, 'No space left on device')
+
+        full = add('Full Disk', 'EPUB', make_broken_epub(os.path.join(tmp, 'full.epub')))
+        before, real = content(full), db.save_original_format
+        db.save_original_format = no_space
+        try:
+            summary, details = run(act._epub_jobs([full])[0])
+        finally:
+            db.save_original_format = real
+        check('save', content(full) == before and 'No space left' in summary,
+              'a book whose original cannot be kept is left as it is:\n%s' % summary)
+
         for k, v in off.items():
             prefs[k] = v
         converted = add('Converted', 'TXT', text)

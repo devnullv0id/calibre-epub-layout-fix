@@ -707,6 +707,7 @@ def check_library(tmp):
 
 
 def _check_library(lib, books, root):
+    from calibre.db.cache import Cache
     from calibre.ebooks.metadata.book.base import Metadata
     from calibre.library import db as open_library
 
@@ -765,6 +766,25 @@ def _check_library(lib, books, root):
     check('library', code == 1 and 'no such book' in out,
           'an id that does not exist is a failure (exit %s): %s'
           % (code, out.strip().splitlines()[0]))
+
+    # calibre writes a format in place, so it takes an original to come back from a full disk
+    def no_space(*args):
+        raise OSError(28, 'No space left on device')
+
+    real, Cache.save_original_format = Cache.save_original_format, no_space
+    try:
+        code, out = run(['--library', lib, '--ids', str(ids['Anchors'])])
+    finally:
+        Cache.save_original_format = real
+    api = open_library(lib).new_api
+    try:
+        check('library', code == 1 and 'No space left' in out
+              and _sha(api.format_abspath(ids['Anchors'], 'EPUB')) == _sha(
+                  os.path.join(books, 'anchors.epub')),
+              'a book whose original cannot be kept is left as it is (exit %s): %s'
+              % (code, out.strip().splitlines()[0]))
+    finally:
+        api.close()
 
     code, out = run(['--library', lib, '--all'])
     check('library', code == 0, 'the real run completes (exit %s)' % code)
