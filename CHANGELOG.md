@@ -46,7 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Links into a rebuilt page that used the older `<a name>` instead of an `id` led nowhere.
 - With *Also fix captioned pages* on, text in the same box as the image was dropped if there was
   text outside that box as well, and the ids of a caption appeared on the page twice. The caption is
-  now everything on the page but the image.
+  now everything on the page but the image. A page with text that the book hides, such as a heading
+  for the table of contents, is left as it is: that text became visible.
 - A dead link that became plain text lost its `id`, so every working link to that spot broke. It
   keeps its `id` or `name` now, along with its class, language and style.
 - Removing the only entry of the landmarks list left an empty `<ol>` behind, which is not valid in

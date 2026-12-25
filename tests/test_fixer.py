@@ -476,6 +476,14 @@ def test_rebuilt_pages(workdir):
     check('captionbox', words == 'Fig. 1 The north.',
           'words around the image itself stay too: %r' % words)
 
+    res, z = fixed(workdir, 'hiddencaption', fix_captioned=True)
+    for entry, why in (('p1.xhtml', 'nothing but hidden text'), ('p2.xhtml', 'some hidden text')):
+        said = [e['reason'] for e in res.notable_skips if e['page'] == entry]
+        check('hiddencaption', z.read(entry) == original(workdir, 'hiddencaption', entry) and said,
+              '%s: a page with %s is left as it is and reported: %s' % (entry, why, said))
+    check('hiddencaption', '<p>Plate II</p>' in page(z, 'p3.xhtml') and res.image_pages == 1,
+          'p3.xhtml: with a caption one can see it is rebuilt: %s' % res.summary())
+
 
 # ----------------------------------------------------------------------------------
 def test_encodings(workdir):

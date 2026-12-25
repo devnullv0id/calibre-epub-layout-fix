@@ -816,6 +816,17 @@ def _style_chain(el, parents):
 UNSEEN_TAGS = frozenset({'title', 'desc', 'metadata', 'script', 'style'})
 
 
+def _texts_seen(body, rules, parents):
+    """For every element with text of its own, whether that can be seen."""
+    for el in body.iter():
+        if not ((el.text or '') + ''.join(child.tail or '' for child in el)).strip():
+            continue
+        chain = _style_chain(el, parents)
+        yield (not any(node['tag'] in UNSEEN_TAGS for node in chain)
+               and not any(style.get('display') == 'none'
+                           for style in computed_styles(chain, rules)))
+
+
 def shows_text(zf, entry, names):
     """Whether there is anything to read on a page.
 
@@ -829,16 +840,7 @@ def shows_text(zf, entry, names):
     if body is None:
         return False
     rules = _stylesheet_rules(zf, entry, names, root)
-    parents = {c: p for p in root.iter() for c in p}
-    for el in body.iter():
-        if not ((el.text or '') + ''.join(child.tail or '' for child in el)).strip():
-            continue
-        chain = _style_chain(el, parents)
-        if (not any(node['tag'] in UNSEEN_TAGS for node in chain)
-                and not any(style.get('display') == 'none'
-                            for style in computed_styles(chain, rules))):
-            return True
-    return False
+    return any(_texts_seen(body, rules, {c: p for p in root.iter() for c in p}))
 
 
 #: Elements that are part of a line of text: a width has no effect on them
@@ -1164,6 +1166,8 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
             return _skip(entry, m['skip'][0], m['skip'][1], m['skip'][2])
         if not m['full_page']:
             return _skip(entry, 'too-narrow', m['reason'], m['dims'])
+        if not all(_texts_seen(body, rules, parents)):
+            return _skip(entry, 'captioned-candidate', 'text that the book hides would show')
         caption, caption_ids = _caption_markup(body, imgs[0])
         if not caption:
             return _skip(entry, 'captioned-candidate', 'caption could not be preserved')

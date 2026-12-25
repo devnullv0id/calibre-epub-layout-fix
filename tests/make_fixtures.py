@@ -813,7 +813,23 @@ build("sizes.epub", dict(sheets, **sizes, **drawings, **{
                        + [("img", "map.png", "image/png")], ["p%d" % i for i in range(len(sizes))]),
 }))
 
-# ---- 27. a book that only its package file explains ----
+# ---- 27. a caption that nobody is meant to see ----
+# The heading is there for the table of contents. A rebuilt page has none of the book's CSS, so it
+# would show there.
+build("hiddencaption.epub", {
+    "style.css": CSS + '.toc-only { display: none }',
+    "map.png": png(1200, 1800),
+    "p1.xhtml": page('<h2 class="toc-only">The North</h2>\n' + IMAGE),
+    "p2.xhtml": page('<h2 class="toc-only">The North</h2>\n' + IMAGE + '\n<p>Plate I</p>'),
+    "p3.xhtml": page(IMAGE + '\n<p>Plate II</p>'),
+    "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("p2", "p2.xhtml", "application/xhtml+xml"),
+                               ("p3", "p3.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["p1", "p2", "p3"]),
+})
+
+# ---- 28. a book that only its package file explains ----
 # The package file is in another folder than the pages, one page is not called .xhtml, and the
 # document that names the cover is not called nav.xhtml.
 build("package.epub", {
