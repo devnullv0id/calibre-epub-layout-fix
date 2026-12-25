@@ -532,7 +532,7 @@ class _BaseGui(InterfaceAction):
                 continue
             src = PersistentTemporaryFile('.' + src_fmt.lower())
             src.close()
-            db.copy_format_to(book_id, src_fmt, src.name)
+            db.copy_format_to(book_id, jobs_module.original_of(src_fmt, fmts), src.name)
             out = PersistentTemporaryFile('.epub')
             out.close()
             book_recs = recs_for(book_id, src_fmt) if recs_for is not None else recs

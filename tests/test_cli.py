@@ -701,6 +701,7 @@ def check_library(tmp):
     try:
         _check_library(lib, books, root)
         _check_from_format(lib, books, root)
+        _check_original(lib, root)
         _check_saved_settings(lib, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
@@ -852,6 +853,27 @@ def _check_from_format(lib, books, root):
               '--from-format %s %s: %s' % (fmt, 'converts the book' if wanted else
                                            'leaves a book without one to the repair',
                                            out.strip().splitlines()[0]))
+
+
+def _check_original(lib, root):
+    """A book is converted from the original of a format if there is one."""
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.library import db as open_library
+
+    api = open_library(lib).new_api
+    book = api.add_books([(Metadata('Changed', ['Tester']),
+                           {'TXT': os.path.join(root, 'src.txt')})], add_duplicates=True)[0][0]
+    api.save_original_format(book, 'TXT')
+    api.add_format(book, 'TXT', io.BytesIO(b'Something else.'))
+    api.close()
+    code, out = run(['--library', lib, '--ids', str(book), '--convert'])
+    api = open_library(lib).new_api
+    try:
+        text = made(api.format_abspath(book, 'EPUB'))
+        check('library', code == 0 and 'Just enough text' in text and 'Something else' not in text,
+              'the original of a format is converted, not what has become of it')
+    finally:
+        api.close()
 
 
 def _check_saved_settings(lib, root):

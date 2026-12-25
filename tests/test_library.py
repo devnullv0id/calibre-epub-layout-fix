@@ -659,6 +659,35 @@ def check_unreadable_formats(legacy_db, tmp):
         act._discard(spec)
 
 
+def check_conversion_source(legacy_db, tmp):
+    """A book that was changed is converted from its original, as calibre does it."""
+    print('\n=== what a book is converted from ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import ui
+
+    act = ui.ConvertAndFixGui(FakeGui(legacy_db), None)
+    act.gui = act.parent()
+    db = legacy_db.new_api
+    texts = [os.path.join(tmp, name + '.txt') for name in ('original', 'changed')]
+    for path in texts:
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(os.path.basename(path))
+    for fmt, original, changed in (
+            ('EPUB', make_broken_epub(os.path.join(tmp, 'original.epub')),
+             make_broken_epub(os.path.join(tmp, 'changed.epub'), 'textcover')),
+            ('TXT', texts[0], texts[1])):
+        book_id = db.add_books([(Metadata('Changed', ['X']), {fmt: original})],
+                               add_duplicates=True)[0][0]
+        db.save_original_format(book_id, fmt)
+        db.add_format(book_id, fmt, changed)
+        spec = act._convert_jobs([book_id])[0]
+        with open(spec['convert_from'], 'rb') as f, open(original, 'rb') as g:
+            check('source', f.read() == g.read()
+                  and spec['convert_from'].endswith('.' + fmt.lower()),
+                  'a changed %s is converted from its original' % fmt)
+        act._discard(spec)
+
+
 def check_books_without_epub(legacy_db, tmp):
     """There is nothing to repair in a book without an EPUB, but whoever selected it is told."""
     print('\n=== books without an EPUB ===')
@@ -1677,6 +1706,7 @@ def main():
 
         # --- what a book can be converted from ------------------------------------------
         check_unreadable_formats(ldb, tmp)
+        check_conversion_source(ldb, tmp)
         check_books_without_epub(ldb, tmp)
         check_conversion_metadata(ldb, tmp)
         check_conversion_options(ldb, tmp)

@@ -35,6 +35,12 @@ def pick_source(fmts, preferred=None):
     return next(iter(fmts)) if fmts else None
 
 
+def original_of(fmt, fmts):
+    """What calibre converts a format from: its original, if that is among ``fmts``."""
+    original = 'ORIGINAL_' + fmt
+    return original if original in fmts else fmt
+
+
 def saved_recommendations(db, book_id, src_fmt):
     """-> the recommendations for a conversion that nobody sees a window for.
 

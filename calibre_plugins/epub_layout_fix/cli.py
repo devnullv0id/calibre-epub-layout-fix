@@ -536,7 +536,7 @@ def _one_book(db, book_id, ctx, opts, out):
         job = dict(ctx['job'], path=work, title=title, book_id=book_id)
         if converting:
             src = os.path.join(tmpdir, 'source.' + src_fmt.lower())
-            db.copy_format_to(book_id, src_fmt, src)
+            db.copy_format_to(book_id, jobs.original_of(src_fmt, fmts), src)
             job['convert_from'] = src
             job['recommendations'] = _library_metadata(db, book_id, out)
             if not opts.defaults:
