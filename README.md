@@ -187,7 +187,7 @@ When the plugin converts, it hands calibre the book's library metadata the same 
 Convert action does, so the author's display name, the author order, the sort names and the
 `calibre:<uuid>` identifier survive into the EPUB. Without that step the output keeps whatever the
 source file had embedded, which is how books end up shelved under "Rowling, J.K." with a sort name
-of "Unknown".
+of "Unknown". A field you left empty in calibre stays empty, whatever the source file has there.
 
 The library cover is deliberately *not* passed to the conversion. Supplying one makes calibre
 replace the publisher's cover page with a lower-resolution regenerated title page, then leave the

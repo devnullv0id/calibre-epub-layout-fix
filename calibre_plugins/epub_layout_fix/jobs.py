@@ -175,9 +175,12 @@ def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_
         return False, 'conversion unavailable: %s' % e
 
     try:
-        plumber = Plumber(src_path, dest_path, log or Log(),
-                          report_progress=lambda *args: _stop_if_cancelled(abort))
         recs = list(recommendations or [])
+        # like calibre: what is empty in the library is not filled from the file
+        from_library = any(name == 'read_metadata_from_opf' for name, _value, _level in recs)
+        plumber = Plumber(src_path, dest_path, log or Log(),
+                          report_progress=lambda *args: _stop_if_cancelled(abort),
+                          override_input_metadata=from_library)
         recs.append(('preserve_cover_aspect_ratio', True, OptionRecommendation.HIGH))
         if target_version in ('2', '3'):
             recs.append(('epub_version', target_version, OptionRecommendation.HIGH))

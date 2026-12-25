@@ -600,6 +600,42 @@ def check_unreadable_formats(legacy_db, tmp):
     check('formats', shown == ['Nothing to convert'], 'the button says what is wrong: %s' % shown)
 
 
+def check_conversion_metadata(legacy_db, tmp):
+    """A converted book says what the library says, and that includes a field left empty there."""
+    print('\n=== metadata of a converted book ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.ebooks.metadata.meta import get_metadata, set_metadata
+    from calibre_plugins.epub_layout_fix import jobs, ui
+
+    act = ui.ConvertAndFixGui(FakeGui(legacy_db), None)
+    act.gui = act.parent()
+    src = make_broken_epub(os.path.join(tmp, 'metadata.epub'))
+    of_file = Metadata('Of the File', ['X'])
+    of_file.publisher, of_file.tags, of_file.series = 'Old House', ['old'], 'Old Series'
+    with open(src, 'r+b') as f:
+        set_metadata(f, of_file, 'epub')
+
+    def said(path):
+        with open(path, 'rb') as f:
+            mi = get_metadata(f, 'epub')
+        return mi.title, mi.publisher, mi.tags, mi.series
+
+    of_library = Metadata('Of the Library', ['X'])
+    of_library.tags = ['new']
+    book_id = legacy_db.new_api.add_books([(of_library, {'EPUB': src})],
+                                          add_duplicates=True)[0][0]
+    spec = act._convert_jobs([book_id])[0]
+    jobs.run_single(spec)
+    check('metadata', said(spec['path']) == ('Of the Library', None, ['new'], None),
+          'what the library does not have does not come from the file: %r' % (said(spec['path']),))
+    act._discard(spec)
+
+    out = os.path.join(tmp, 'metadata-out.epub')
+    jobs.convert_to_epub(src, out)
+    check('metadata', said(out) == ('Of the File', 'Old House', ['old'], 'Old Series'),
+          'without a library the book keeps its own: %r' % (said(out),))
+
+
 def check_dry_run(legacy_db, tmp):
     """A dry run runs the whole pipeline and leaves the library untouched.
 
@@ -1371,6 +1407,7 @@ def main():
 
         # --- what a book can be converted from ------------------------------------------
         check_unreadable_formats(ldb, tmp)
+        check_conversion_metadata(ldb, tmp)
 
         # --- a dry run must do the work and keep none of it -----------------------------
         check_dry_run(ldb, tmp)

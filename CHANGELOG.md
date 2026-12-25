@@ -141,6 +141,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formats calibre cannot read were taken for a conversion, which then failed: an audiobook, or KFX
   without the KFX Input plugin even if the book had an AZW3 as well. A book with nothing else is
   skipped now, and *Convert to EPUB and fix* no longer blames the calibre version for it.
+- Series, tags, publisher, comments, rating or ISBN that you had removed in calibre were back in a
+  converted book, taken from the file it was made of. It has what the library has now, as with
+  calibre's own conversion.
 
 ### Added
 
