@@ -16,12 +16,8 @@ without the conversion machinery.
 
 from __future__ import annotations
 
-try:
-    from qt.core import (QDialog, QDialogButtonBox, QIcon, QListWidget, QListWidgetItem,
-                         QHBoxLayout, QSize, QStackedWidget, QVBoxLayout)
-except ImportError:                                            # older calibre
-    from PyQt5.Qt import (QDialog, QDialogButtonBox, QIcon, QListWidget, QListWidgetItem,
-                          QHBoxLayout, QSize, QStackedWidget, QVBoxLayout)
+from qt.core import (QDialog, QDialogButtonBox, QIcon, QListWidget, QListWidgetItem,
+                     QHBoxLayout, QSize, QStackedWidget, QVBoxLayout)
 
 from calibre.gui2 import gprefs
 

@@ -12,12 +12,8 @@ They are equally usable inside the plugin's own compact dialog.
 
 from __future__ import annotations
 
-try:
-    from qt.core import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
-                         QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, Qt)
-except ImportError:                                            # older calibre
-    from PyQt5.Qt import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
-                          QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, Qt)
+from qt.core import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox,
+                     QHBoxLayout, QLabel, QLineEdit, QPushButton, QSpinBox, QVBoxLayout, Qt)
 
 from calibre.gui2.convert import Widget
 
@@ -193,10 +189,7 @@ class LayoutFixWidget(_PluginWidget):
         layout.addStretch(1)
 
     def pick_colour(self):
-        try:
-            from qt.core import QColor, QColorDialog
-        except ImportError:
-            from PyQt5.Qt import QColor, QColorDialog
+        from qt.core import QColor, QColorDialog
         c = QColorDialog.getColor(QColor(self.cover_color.text() or '#000000'), self,
                                   _('Letterbox colour'))
         if c.isValid():

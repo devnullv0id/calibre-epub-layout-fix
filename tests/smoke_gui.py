@@ -30,10 +30,7 @@ def main():
     from calibre.customize.ui import initialize_plugins
     initialize_plugins()
 
-    try:
-        from qt.core import QApplication
-    except ImportError:
-        from PyQt5.Qt import QApplication
+    from qt.core import QApplication
     app = QApplication.instance() or QApplication(sys.argv[:1])
 
     state = {}

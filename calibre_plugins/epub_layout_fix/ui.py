@@ -10,10 +10,7 @@ from __future__ import annotations
 import os
 from functools import partial
 
-try:
-    from qt.core import QMenu
-except ImportError:                                            # older calibre
-    from PyQt5.Qt import QMenu
+from qt.core import QMenu
 
 from calibre.gui2 import Dispatcher, error_dialog, info_dialog, question_dialog
 from calibre.gui2.actions import InterfaceAction
@@ -243,10 +240,7 @@ class _BaseGui(InterfaceAction):
         try:
             model = self.gui.library_view.model()
             from calibre.gui2.library.models import render_pin
-            try:
-                from qt.core import QIcon
-            except ImportError:
-                from PyQt5.Qt import QIcon
+            from qt.core import QIcon
             model.marked_text_icons[label] = ('red', QIcon(render_pin('red')))
         except Exception:                                      # noqa: BLE001 - colour is cosmetic
             pass
@@ -304,10 +298,7 @@ class _BaseGui(InterfaceAction):
         except Exception:                                      # noqa: BLE001 - ids off-view
             pass
         try:
-            try:
-                from qt.core import Qt
-            except ImportError:
-                from PyQt5.Qt import Qt
+            from qt.core import Qt
             rows = model.rowCount()
             if rows:
                 model.headerDataChanged.emit(Qt.Orientation.Vertical, 0, rows - 1)

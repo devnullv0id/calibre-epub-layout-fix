@@ -88,10 +88,7 @@ def auto_settings():
     }
 
 
-try:
-    from qt.core import QTabWidget, QVBoxLayout, QWidget
-except ImportError:                                            # older calibre
-    from PyQt5.Qt import QTabWidget, QVBoxLayout, QWidget
+from qt.core import QTabWidget, QVBoxLayout, QWidget
 
 
 class ConfigWidget(QWidget):

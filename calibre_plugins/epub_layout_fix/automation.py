@@ -14,10 +14,7 @@ from __future__ import annotations
 
 from functools import partial
 
-try:
-    from qt.core import QTimer
-except ImportError:                                            # older calibre
-    from PyQt5.Qt import QTimer
+from qt.core import QTimer
 
 from calibre.gui2 import Dispatcher, question_dialog
 

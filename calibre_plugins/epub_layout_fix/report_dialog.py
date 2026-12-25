@@ -10,14 +10,9 @@ from __future__ import annotations
 
 import os
 
-try:
-    from qt.core import (QApplication, QDialog, QDialogButtonBox, QHeaderView, QLabel,
-                         QPushButton, QHBoxLayout, Qt, QTreeWidget, QTreeWidgetItem,
-                         QVBoxLayout)
-except ImportError:                                            # older calibre
-    from PyQt5.Qt import (QApplication, QDialog, QDialogButtonBox, QHeaderView, QLabel,
-                          QPushButton, QHBoxLayout, Qt, QTreeWidget, QTreeWidgetItem,
-                          QVBoxLayout)
+from qt.core import (QApplication, QDialog, QDialogButtonBox, QHeaderView, QLabel,
+                     QPushButton, QHBoxLayout, Qt, QTreeWidget, QTreeWidgetItem,
+                     QVBoxLayout)
 
 from calibre.gui2 import choose_save_file, error_dialog, gprefs, info_dialog
 

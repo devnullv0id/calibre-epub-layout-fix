@@ -44,10 +44,7 @@ def check_convert_dialog(legacy_db, book_id):
     from calibre_plugins.epub_layout_fix.dialog import make_convert_dialog
     from calibre_plugins.epub_layout_fix.panel import LayoutFixWidget, PolishWidget
 
-    try:
-        from qt.core import QApplication, QWidget
-    except ImportError:
-        from PyQt5.Qt import QApplication, QWidget
+    from qt.core import QApplication, QWidget
     # calibre's own Application subclass, not a bare QApplication: the metadata panel reaches for
     # Application.is_dark_theme, and a plain QApplication takes the whole process down.
     from calibre.gui2 import Application
@@ -137,10 +134,7 @@ def check_bulk_convert_dialog(legacy_db, book_ids):
     from calibre_plugins.epub_layout_fix.panel import LayoutFixWidget, PolishWidget
     from calibre_plugins.epub_layout_fix.ui import bulk_recommendations
 
-    try:
-        from qt.core import QApplication, QWidget
-    except ImportError:
-        from PyQt5.Qt import QApplication, QWidget
+    from qt.core import QApplication, QWidget
     from calibre.gui2 import Application
     QApplication.instance() or Application(sys.argv[:1])
 
@@ -315,10 +309,7 @@ class FakeStatusBar(object):
         self.messages.append(msg)
 
 
-try:
-    from qt.core import QObject as _QObject
-except ImportError:
-    from PyQt5.Qt import QObject as _QObject
+from qt.core import QObject as _QObject
 
 
 class FakeGui(_QObject):
@@ -606,10 +597,7 @@ def check_unreadable_formats(legacy_db, tmp):
     print('\n=== formats calibre cannot read ===')
     from calibre.ebooks.metadata.book.base import Metadata
     from calibre_plugins.epub_layout_fix import dialog, ui
-    try:
-        from qt.core import QWidget
-    except ImportError:
-        from PyQt5.Qt import QWidget
+    from qt.core import QWidget
 
     act = ui.ConvertAndFixGui(FakeGui(legacy_db), None)
     act.gui = act.parent()
@@ -786,10 +774,7 @@ def check_conversion_options(legacy_db, tmp):
     from calibre.ebooks.metadata.book.base import Metadata
     from calibre_plugins.epub_layout_fix import fixer, jobs
     from calibre_plugins.epub_layout_fix.dialog import make_convert_dialog
-    try:
-        from qt.core import QWidget
-    except ImportError:
-        from PyQt5.Qt import QWidget
+    from qt.core import QWidget
 
     src = make_broken_epub(os.path.join(tmp, 'options.epub'), 'imgcover')
     out = os.path.join(tmp, 'options-out.epub')
@@ -1044,10 +1029,7 @@ def check_flagging(legacy_db, tmp):
 
     # --- the user learns why there are fewer pins than books --------------------------
     from calibre_plugins.epub_layout_fix import report_dialog
-    try:
-        from qt.core import QLabel
-    except ImportError:
-        from PyQt5.Qt import QLabel
+    from qt.core import QLabel
     broken = [{'book_id': i, 'title': 'T', 'name': 't.epub', 'changed': True} for i in (a, b, c)]
     said, asked = [], []
 
@@ -1126,10 +1108,7 @@ def check_flagging(legacy_db, tmp):
     check('flag', model.headerDataChanged.emitted,
           'headerDataChanged is emitted so the margin redraws: %r'
           % model.headerDataChanged.emitted)
-    try:
-        from qt.core import Qt
-    except ImportError:
-        from PyQt5.Qt import Qt
+    from qt.core import Qt
     orient = model.headerDataChanged.emitted[0][0]
     check('flag', orient == Qt.Orientation.Vertical,
           'for the vertical header, which is where the pin lives: %r' % orient)
@@ -1286,10 +1265,7 @@ def check_failed_stage(legacy_db, tmp):
 
 def wait_for(ready, seconds):
     """Let calibre work until something is the case, but not for ever."""
-    try:
-        from qt.core import QApplication
-    except ImportError:
-        from PyQt5.Qt import QApplication
+    from qt.core import QApplication
     deadline = time.time() + seconds
     while not ready() and time.time() < deadline:
         QApplication.processEvents()
@@ -1455,10 +1431,7 @@ def check_temp_files(legacy_db, tmp):
     # calibre's window writes the metadata and the cover to files of its own when it is accepted,
     # and leaves them to whoever opened it.
     from calibre_plugins.epub_layout_fix import dialog
-    try:
-        from qt.core import QWidget
-    except ImportError:
-        from PyQt5.Qt import QWidget
+    from qt.core import QWidget
     with zipfile.ZipFile(make_broken_epub(os.path.join(tmp, 'cover.epub'))) as z:
         db.set_cover({ids[0]: z.read('a.png')})
     parent, made, real_dialog = QWidget(), [], dialog.make_convert_dialog
@@ -1510,10 +1483,7 @@ def check_import_watcher(db, make_epub, tmp):
     """
     print('\n=== automatic run on import ===')
     from calibre.ebooks.metadata.book.base import Metadata
-    try:
-        from qt.core import QApplication, QEventLoop
-    except ImportError:
-        from PyQt5.Qt import QApplication, QEventLoop
+    from qt.core import QApplication, QEventLoop
     from calibre.gui2 import Application
     QApplication.instance() or Application(sys.argv[:1])
 
