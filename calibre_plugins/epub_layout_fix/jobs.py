@@ -111,12 +111,15 @@ def _change_book(path, change, log=None, **kwargs):
     before the book is packed, since that puts the current time into every EPUB 3.
 
     calibre itself unpacks a book into a folder that is only removed when the program ends. For
-    calibre that is a process of its own for every job.
+    calibre that is a process of its own for every job. And it packs a book in its place, so a full
+    disk would leave half a book to the stages that follow.
     """
     from calibre.ebooks.oeb.polish.container import get_container
     from calibre.ptempfile import TemporaryDirectory
+    from calibre.utils.filenames import atomic_rename
     from calibre.utils.logging import Log
 
+    packed = path + '.eplf-tmp'
     with TemporaryDirectory('_epub_container') as unpacked:
         container = get_container(path, log or Log(), tdir=unpacked, **kwargs)
         before = _checksums(unpacked)
@@ -124,7 +127,12 @@ def _change_book(path, change, log=None, **kwargs):
         for name in tuple(container.dirtied):
             container.commit_item(name)
         changed = _checksums(unpacked) != before
-        container.commit(path)
+        try:
+            container.commit(packed)
+            atomic_rename(packed, path)
+        finally:
+            if os.path.exists(packed):
+                _remove(packed)
     return changed
 
 

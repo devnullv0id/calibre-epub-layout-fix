@@ -159,6 +159,42 @@ def test_unpacked_copies(workdir):
         check('unpacked', not left, '%s leaves nothing behind: %s' % (what, left))
 
 
+def test_failed_packing(workdir):
+    """If calibre cannot pack a book, on a full disk for example, that costs the stage and not the
+    book."""
+    print('\n=== a stage that cannot pack the book ===')
+    from calibre.ebooks import tweak
+    from calibre_plugins.epub_layout_fix import fixer, jobs
+    from calibre_plugins.epub_layout_fix.config import current_settings
+
+    subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
+                   check=True, capture_output=True, cwd=HERE)
+    folder = os.path.join(workdir, 'packing')
+    os.makedirs(folder)
+    book = os.path.join(folder, 'book.epub')
+    shutil.copy(os.path.join(HERE, 'fixtures', 'epub2.epub'), book)
+    shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
+
+    def half(_unpacked, packed):
+        with open(packed, 'wb') as f:
+            f.write(b'half a book')
+        raise OSError('no space left')
+
+    real, tweak.zip_rebuilder = tweak.zip_rebuilder, half
+    try:
+        res = jobs.process_book(book, current_settings(), {'remove_unused_css': True}, '3',
+                                beautify=True)
+    finally:
+        tweak.zip_rebuilder = real
+    check('packing', len(jobs.failed_stages(res)) == 3 and 'no space left' in str(res['steps']),
+          'polish, the upgrade and beautify fail: %s' % res['steps'])
+    left = fixer.analyze_epub(book, current_settings())
+    check('packing', res['changed'] and not left.changed and not left.error,
+          'the book is repaired without them: %s' % (res['error'] or 'yes'))
+    check('packing', os.listdir(folder) == ['book.epub'],
+          'and nothing is left beside it: %s' % os.listdir(folder))
+
+
 def test_convert(workdir, sources):
     print('\n=== convert -> polish -> fix on real books ===')
     from calibre_plugins.epub_layout_fix import jobs
@@ -346,6 +382,7 @@ def main():
         test_beautify(workdir)
         test_polish_twice(workdir)
         test_unpacked_copies(workdir)
+        test_failed_packing(workdir)
         if sources:
             test_convert(workdir, sources)
         else:
