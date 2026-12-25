@@ -131,7 +131,6 @@ def test_fixtures(workdir):
           'a page is skipped whole if any image fails the threshold: %s' % res.ledger)
     check('multi', '1 of 2 images below the threshold' in (narrow[0]['reason'] if narrow else ''),
           'and the reason says which: %s' % (narrow[0]['reason'] if narrow else '-'))
-    shutil.rmtree(src, ignore_errors=True)
 
     z = zipfile.ZipFile(os.path.join(out, 'anchors.epub'))
     t = page(z, 'p1.xhtml')
@@ -181,19 +180,33 @@ def test_fixtures(workdir):
                 try:
                     ET.fromstring(z.read(n))
                 except ET.ParseError as e:
-                    check('xml', False, '%s/%s not well-formed: %s' % (f, n, e))
+                    # a page may arrive broken, as long as it is not one this run wrote
+                    check('xml', z.read(n) == original(workdir, f[:-len('.epub')], n),
+                          '%s/%s not well-formed: %s' % (f, n, e))
 
 
 # ----------------------------------------------------------------------------------
-def fixed(workdir, name, **overrides):
-    """One fixture, freshly copied and fixed. -> ``(result, zip)``"""
+def fixed(workdir, name, changes=(), **overrides):
+    """One fixture, freshly copied and fixed. -> ``(result, zip)``
+
+    ``changes`` are ``(entry, old, new)`` bytes to exchange before the fix, for books too broken to
+    be among the fixtures.
+    """
     src = os.path.join(workdir, 'fixtures-src')
     if not os.path.isdir(src):
         subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
                        check=True, capture_output=True, cwd=HERE)
         shutil.move(os.path.join(HERE, 'fixtures'), src)
     work = os.path.join(workdir, 'one-%d.epub' % CHECKS[0])
-    shutil.copy(os.path.join(src, name + '.epub'), work)
+    with zipfile.ZipFile(os.path.join(src, name + '.epub')) as zin:
+        with zipfile.ZipFile(work, 'w') as zout:
+            for info in zin.infolist():
+                data = zin.read(info)
+                for entry, old, new in changes:
+                    if entry == info.filename:
+                        assert old in data, (entry, old)
+                        data = data.replace(old, new)
+                zout.writestr(info, data)
     res = fixer.fix_epub(work, dict(fixer.DEFAULT_SETTINGS, **overrides))
     check(name, not res.error and not res.problems,
           'fixed without a problem: %s' % (res.error or res.problems or 'ok'))
@@ -377,6 +390,43 @@ def test_rebuilt_pages(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_encodings(workdir):
+    print('\n=== encodings ===')
+    res, z = fixed(workdir, 'encodings')
+    for entry, encoding in (('latin1.xhtml', 'iso-8859-1'), ('utf16.xhtml', 'utf-16')):
+        want = original(workdir, 'encodings', entry).decode(encoding).replace(
+            '<a href="gone.xhtml">', '<span>').replace('</a>', '</span>')
+        got = z.read(entry).decode(encoding, 'replace')
+        check('encodings', got == want and 'Gr\u00fc\u00dfe aus <span>\u00d6sterreich' in got,
+              '%s: only the dead link changes' % entry)
+
+    root = ET.fromstring(z.read('plate.xhtml'))
+    said = [root.findtext('.//%stitle' % ns) for ns in (XH, SVG)]
+    check('encodings', said == ['\u201eKarte\u201c', '\u00dcbersicht'],
+          'a rebuilt page has the right title and description: %s' % ascii(said))
+
+    check('encodings', z.read('wrong.xhtml') == original(workdir, 'encodings', 'wrong.xhtml')
+          and [(e['page'], e['category']) for e in res.notable_skips]
+          == [('wrong.xhtml', 'unparsable')],
+          'a page that is not what it says is left as it is and reported: %s' % res.notable_skips)
+
+    # ---- nor is anything else written back that could not be read ----
+    res, z = fixed(workdir, 'dangling', [('nav.xhtml', b'Chapter One', b'F\xfcr dich'),
+                                         ('content.opf', b'Fixture', b'Gr\xfc\xdfe')])
+    check('encodings', b'<a href="c0.xhtml">' in z.read('nav.xhtml')
+          and b'F\xfcr dich' in z.read('nav.xhtml'), 'not to remove a dead link')
+    check('encodings', b'Gr\xfc\xdfe' in z.read('content.opf'), 'not to mark a page in the manifest')
+    check('encodings', '<svg' in page(z, 'p1.xhtml'), 'the rest of the book is repaired')
+    check('encodings', sorted(e['page'] for e in res.notable_skips) == ['content.opf', 'nav.xhtml'],
+          'and both are reported: %s' % res.notable_skips)
+
+    res, z = fixed(workdir, 'cover', [('c0.xhtml', b'<title>Cover', b'<title>F\xfcr dich')])
+    check('encodings', b'F\xfcr dich' in z.read('c0.xhtml')
+          and [e['page'] for e in res.notable_skips] == ['c0.xhtml'],
+          'not to repair the cover: %s' % res.notable_skips)
+
+
+# ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
     'image_pages': 56,
@@ -463,6 +513,7 @@ def main():
         test_svg(workdir)
         test_covers(workdir)
         test_rebuilt_pages(workdir)
+        test_encodings(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:

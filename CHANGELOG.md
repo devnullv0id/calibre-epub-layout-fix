@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Rebuilt image pages lost what was on them besides the image.** A link around the image, an image
   map, a video and the page size of fixed-layout books were gone afterwards. Such pages, the cover
   included, are left as they are now and listed in the report as `interactive` or `fixed-layout`.
+- **Umlauts and accents were destroyed in pages that are not written in UTF-8.** Every such character
+  became a replacement character when a page was changed, in ISO-8859-1 as in Windows-1252 or UTF-16.
+  Pages are read in the encoding they declare and saved in the same one. A file that is not in the
+  encoding it declares is left alone and listed in the report.
 - Rebuilt pages keep their own language and title. They all claimed to be English, so a screen
   reader read the image description of a German book in an English voice, and had the file name for
   a title.

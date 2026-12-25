@@ -559,6 +559,31 @@ build("captionbox.epub", {
                                ("img", "map.png", "image/png")], ["p1", "p2", "p3"]),
 })
 
+# ---- 22. pages that are not written in UTF-8 ----
+# Older German books are often in ISO-8859-1 or Windows-1252. The last page says it is UTF-8 and is
+# not, so there is no telling what its umlauts are, and saving it would destroy them.
+def written_in(encoding, text, declared=None):
+    return text.replace("encoding='utf-8'", "encoding='%s'" % (declared or encoding)).encode(encoding)
+
+
+greeting = page('<p>Gr\u00fc\u00dfe aus <a href="gone.xhtml">\u00d6sterreich</a></p>')
+umlaut_plate = page('<div>%s</div>' % plate.replace('Map', '\u00dcbersicht')).replace(
+    '<title>p</title>', '<title>\u201eKarte\u201c</title>')
+build("encodings.epub", {
+    "style.css": CSS,
+    "map.png": png(1200, 1800),
+    "latin1.xhtml": written_in('iso-8859-1', greeting),
+    "utf16.xhtml": written_in('utf-16', greeting),
+    "plate.xhtml": written_in('windows-1252', umlaut_plate),
+    "wrong.xhtml": written_in('windows-1252', umlaut_plate, declared='utf-8'),
+    "content.opf": opf("2.0", [("p1", "latin1.xhtml", "application/xhtml+xml"),
+                               ("p2", "utf16.xhtml", "application/xhtml+xml"),
+                               ("p3", "plate.xhtml", "application/xhtml+xml"),
+                               ("p4", "wrong.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["p1", "p2", "p3", "p4"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

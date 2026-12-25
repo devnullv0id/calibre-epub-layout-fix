@@ -22,6 +22,7 @@ image is actually displayed. This is what makes the engine work across books fro
 
 from __future__ import annotations
 
+import codecs
 import copy
 import html
 import io
@@ -423,11 +424,52 @@ def is_missing(base_entry, href, names):
     return _same_name(target) not in {_same_name(n) for n in names}
 
 
+_XML_DECLARATION_RE = re.compile(
+    r'\s*<\?xml\b[^>]*?\bencoding\s*=\s*["\']([\w.:-]+)["\']', re.I)
+
+
+def _declared_encoding(text):
+    m = _XML_DECLARATION_RE.match(text)
+    return m.group(1) if m else 'utf-8'
+
+
+def _decode(data):
+    """A file's bytes as text. -> ``(text, intact)``
+
+    By the rules of XML the byte order mark says what a file is written in, then its declaration,
+    and it is UTF-8 if there is neither. Where that turns out wrong, the text is good enough to
+    look things up in but no longer ``intact``: writing it back would destroy every character that
+    could not be read.
+    """
+    if data[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
+        encoding = 'utf-16'
+    elif data.startswith(codecs.BOM_UTF8):
+        encoding = 'utf-8'
+    else:
+        encoding = _declared_encoding(data[:200].decode('latin-1'))
+    try:
+        text = data.decode(encoding).lstrip('\ufeff')
+        codecs.lookup(_declared_encoding(text))                # what it would be written back in
+        return text, True
+    except (UnicodeDecodeError, LookupError):
+        return data.decode('utf-8', 'replace').lstrip('\ufeff'), False
+
+
+def _encode(text):
+    """A changed file in the encoding it declares, so that the declaration stays true."""
+    return text.encode(_declared_encoding(text), 'xmlcharrefreplace')
+
+
 def _text(zf, name):
     try:
-        return zf.read(name).decode('utf-8', 'replace').lstrip('﻿')
+        return _decode(zf.read(name))[0]
     except KeyError:
         return None
+
+
+def _is_intact(zf, name):
+    """Whether every character of a file could be read, so that it may be written back."""
+    return _decode(zf.read(name))[1]
 
 
 def find_opf(zf, names):
@@ -498,7 +540,7 @@ def content_documents(zf, names, opf_name):
 
 def parse_xhtml(text):
     try:
-        return ET.fromstring(text.encode('utf-8'))
+        return ET.fromstring(text)
     except ET.ParseError:
         return None
 
@@ -588,6 +630,10 @@ class PageInfo(dict):
 
 def _skip(page, category, reason, dims=None):
     return PageInfo(page=page, action='skip', category=category, reason=reason, dims=dims)
+
+
+#: Category and reason for a file whose bytes do not match the encoding it declares.
+GARBLED = ('unparsable', 'the text is not in the encoding the file declares')
 
 
 def _excerpt(text, limit=48):
@@ -848,6 +894,8 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
     has_svg = re.search(r'<svg\b', text, re.I) is not None
     if not has_img and not has_svg:
         return None
+    if not _is_intact(zf, entry):
+        return _skip(entry, *GARBLED)
 
     root = parse_xhtml(text)
     if root is None:
@@ -1194,7 +1242,7 @@ def write_epub(src_path, dest_path, replacements):
                 else:
                     ctype = zipfile.ZIP_DEFLATED
                 data = replacements.get(info.filename)
-                data = data.encode('utf-8') if isinstance(data, str) else zin.read(info.filename)
+                data = _encode(data) if isinstance(data, str) else zin.read(info.filename)
                 zi = zipfile.ZipInfo(info.filename, date_time=info.date_time)
                 zi.compress_type = ctype
                 zi.external_attr = info.external_attr
@@ -1296,6 +1344,9 @@ def _plan(zf, names, settings, result):
     replacements = {}
     opf_name = find_opf(zf, names)
     opf_text = _text(zf, opf_name) if opf_name else None
+    if opf_text and not _is_intact(zf, opf_name):
+        _record(result, _skip(opf_name, *GARBLED))
+        opf_text = None
     opf_dirty = False
 
     cover_name = find_cover_page(zf, names, opf_name) if settings['fix_covers'] else None
@@ -1477,6 +1528,9 @@ def _repair_navigation(zf, names, opf_name, result, replacements):
         fixed, dropped = repair_nav_links(text, nav, names)
         if not dropped:
             continue
+        if nav not in replacements and not _is_intact(zf, nav):
+            _record(result, _skip(nav, *GARBLED))
+            continue
         replacements[nav] = fixed
         result.dead_links += len(dropped)
         result.details.append('link %s dropped %d reference(s) to missing file(s): %s'
@@ -1514,7 +1568,9 @@ def _fix_cover(zf, cover_name, names, settings, result, replacements):
     root = parse_xhtml(cover_text)
     if root is not None and _is_fixed_layout(root):
         info = _skip(cover_name, *FIXED_LAYOUT)
-    if info is not None and info['category'] in ('fixed-layout', 'interactive'):
+    if not _is_intact(zf, cover_name):
+        info = _skip(cover_name, *GARBLED)
+    if info is not None and info['category'] in ('fixed-layout', 'interactive', 'unparsable'):
         _record(result, info)
         return False
     if info is not None and info['action'] == 'rewrite':

@@ -210,6 +210,7 @@ a fixed page size. Every image-bearing page that is *not* rewritten is recorded 
 | `multi-image` | More than one image; rewriting would drop all but one |
 | `too-narrow` | Displayed below the threshold, so probably a deliberate ornament |
 | `unreadable-image` | Image format whose dimensions could not be read |
+| `unparsable` | The page is not well-formed, or not in the encoding it declares |
 | `interactive` | The image is a link or has clickable areas, or the page plays media |
 | `fixed-layout` | The page states its own size in pixels, as in fixed-layout books |
 | `already-svg-ok` | Already a correct SVG page object |

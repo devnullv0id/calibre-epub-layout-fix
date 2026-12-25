@@ -145,18 +145,22 @@ def assert_sound(group, label, original, path, changed_entries, anchors_kept=Tru
         check(group, first.filename == 'mimetype' and first.compress_type == zipfile.ZIP_STORED,
               '%s: mimetype first and stored' % label)
         check(group, z.testzip() is None, '%s: all CRCs intact' % label)
-
+        new = {i.filename: i.CRC for i in infos}
+        malformed = {}
         for i in infos:
             if not i.filename.endswith(('.xhtml', '.html', '.opf')):
                 continue
             try:
                 ET.fromstring(z.read(i.filename))
             except ET.ParseError as e:
-                check(group, False, '%s: %s not well-formed: %s' % (label, i.filename, e))
-        new = {i.filename: i.CRC for i in infos}
+                malformed[i.filename] = e
 
     with zipfile.ZipFile(original) as z:
         old = {i.filename: i.CRC for i in z.infolist() if not i.filename.endswith('/')}
+
+    # a book may arrive with a broken page, as long as it is not one this run wrote
+    for n, e in malformed.items():
+        check(group, old.get(n) == new[n], '%s: %s not well-formed: %s' % (label, n, e))
 
     check(group, set(old) == set(new),
           '%s: entry set unchanged (lost %s, gained %s)'
