@@ -314,6 +314,31 @@ def test_covers(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_rebuilt_pages(workdir):
+    print('\n=== what a rebuilt page would lose ===')
+    res, z = fixed(workdir, 'interactive')
+    found = {e['page']: e['category'] for e in res.notable_skips}
+    for name, category in (('linked', 'interactive'), ('areas', 'interactive'),
+                           ('film', 'interactive'), ('fixed', 'fixed-layout'),
+                           ('fixedsvg', 'fixed-layout')):
+        entry = name + '.xhtml'
+        check('interactive', z.read(entry) == original(workdir, 'interactive', entry)
+              and found.get(entry) == category,
+              '%s: left as it is and reported (%s)' % (entry, found.get(entry)))
+    for name in ('deadlink', 'device'):
+        check('interactive', 'div class="fullpage"' in page(z, name + '.xhtml'),
+              '%s.xhtml: still rebuilt' % name)
+    check('interactive', len(found) == 5 and res.image_pages == 2,
+          'and nothing else is reported: %s' % found)
+
+    for name, category in (('linkedcover', 'interactive'), ('fixedcover', 'fixed-layout')):
+        res, z = fixed(workdir, name)
+        check(name, z.read('front.xhtml') == original(workdir, name, 'front.xhtml')
+              and [e['category'] for e in res.notable_skips] == [category],
+              'the cover is left as it is and reported: %s' % (res.ledger or res.details))
+
+
+# ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
     'image_pages': 56,
@@ -399,6 +424,7 @@ def main():
         test_links(workdir)
         test_svg(workdir)
         test_covers(workdir)
+        test_rebuilt_pages(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:

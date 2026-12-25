@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cover, whatever it is called.
 - The cover is also found when the guide lists `href` before `type`, and in EPUB 3 books that name
   it only in their landmarks.
+- **Rebuilt image pages lost what was on them besides the image.** A link around the image, an image
+  map, a video and the page size of fixed-layout books were gone afterwards. Such pages, the cover
+  included, are left as they are now and listed in the report as `interactive` or `fixed-layout`.
 - A dead link that became plain text lost its `id`, so every working link to that spot broke. It
   keeps its `id` or `name` now, along with its class, language and style.
 - Removing the only entry of the landmarks list left an empty `<ol>` behind, which is not valid in

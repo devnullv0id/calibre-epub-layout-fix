@@ -46,7 +46,7 @@ COVER_MARKER = 'epub-layout-fix:cover-bg'
 #: Skip categories that may hide a genuine miss. Everything else is expected and stays quiet.
 NOTABLE_SKIPS = frozenset({
     'captioned-candidate', 'multi-image', 'too-narrow', 'unreadable-image',
-    'missing-image', 'no-src', 'svg-no-viewbox', 'unparsable',
+    'missing-image', 'no-src', 'svg-no-viewbox', 'unparsable', 'fixed-layout', 'interactive',
 })
 
 TRACKED_PROPS = frozenset({
@@ -775,6 +775,47 @@ def _caption_markup(body, img, parents):
     return '\n'.join(parts)
 
 
+#: Category and reason for a page whose size is set by the publisher.
+FIXED_LAYOUT = ('fixed-layout', 'the page has a fixed size of its own')
+
+
+def _is_fixed_layout(root):
+    """Whether a page states its own size in pixels, as the pages of fixed-layout books do."""
+    for el in root.iter():
+        if el.tag.split('}')[-1] == 'meta' and (el.get('name') or '').lower() == 'viewport':
+            size = el.get('content') or ''
+            return bool(re.search(r'\bwidth\s*=\s*\d', size, re.I)
+                        and re.search(r'\bheight\s*=\s*\d', size, re.I))
+    return False
+
+
+#: Elements that play or show something of their own, which a rebuilt page has no place for.
+MEDIA_TAGS = frozenset({'video', 'audio', 'object', 'embed', 'iframe', 'canvas'})
+
+
+def _lost_by_rebuilding(entry, names, root, body, imgs, parents):
+    """What a rebuilt page would no longer have, as ``(category, reason)``, or ``None``.
+
+    A rebuilt page holds its pictures, their descriptions and the places other pages link to.
+    """
+    if _is_fixed_layout(root):
+        return FIXED_LAYOUT
+    for el in body.iter():
+        tag = el.tag.split('}')[-1].lower()
+        if tag in MEDIA_TAGS:
+            return 'interactive', 'there is a <%s> on the page' % tag
+    for img in imgs:
+        if img.get('usemap'):
+            return 'interactive', 'parts of the image are links'
+        el = img
+        while el in parents:
+            el = parents[el]
+            href = el.get('href') if el.tag.split('}')[-1].lower() == 'a' else None
+            if href and not is_missing(entry, href, names):
+                return 'interactive', 'the image is a link to %s' % href
+    return None
+
+
 def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, allow_multi=False):
     """Classify one content document.
 
@@ -818,6 +859,8 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
             return _skip(entry, 'already-svg-ok', 'SVG page object already correct')
         if all(not sv.get('viewBox') for sv in needy):
             return _skip(entry, 'svg-no-viewbox', 'SVG has no viewBox; cannot set meet safely')
+        if _is_fixed_layout(root):
+            return _skip(entry, *FIXED_LAYOUT)
         return PageInfo(page=entry, action='svg-repair', category='svg-stretched',
                         reason='preserveAspectRatio=none on %d svg element(s)' % len(needy),
                         dims=None)
@@ -840,6 +883,9 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
 
     def rewrite(category, measured, reason, caption=None):
         first = measured[0]
+        lost = _lost_by_rebuilding(entry, names, root, body, imgs, parents)
+        if lost:
+            return _skip(entry, lost[0], lost[1], first['dims'])
         return PageInfo(page=entry, action='rewrite', category=category, reason=reason,
                         images=measured, caption=caption,
                         src=first['src'], img_entry=first['img_entry'], dims=first['dims'],
@@ -1204,6 +1250,20 @@ class Result(object):
                    'fixed' if self.cover_fixed else 'unchanged', self.dead_links, self.skipped))
 
 
+def _record(result, info):
+    """Put what :func:`classify_page` said about a page into the result."""
+    width, height = info.get('dims') or (None, None)
+    result.ledger.append({'page': info['page'], 'action': info['action'],
+                          'category': info['category'], 'reason': info['reason'],
+                          'width': width, 'height': height})
+    if info['action'] == 'skip':
+        result.skipped += 1
+        if info['category'] in NOTABLE_SKIPS:
+            result.details.append('skip %s [%s] %s%s'
+                                  % (info['page'].split('/')[-1], info['category'], info['reason'],
+                                     ' [%dx%d]' % info['dims'] if info.get('dims') else ''))
+
+
 def _plan(zf, names, settings, result):
     """Work out every change without writing anything. -> ``{entry: new_text}``"""
     replacements = {}
@@ -1223,20 +1283,8 @@ def _plan(zf, names, settings, result):
             if info is None:
                 continue
 
-            result.ledger.append({
-                'page': entry, 'action': info['action'], 'category': info['category'],
-                'reason': info['reason'],
-                'width': (info.get('dims') or (None, None))[0],
-                'height': (info.get('dims') or (None, None))[1],
-            })
-
+            _record(result, info)
             if info['action'] == 'skip':
-                result.skipped += 1
-                if info['category'] in NOTABLE_SKIPS:
-                    dim = ' [%dx%d]' % info['dims'] if info.get('dims') else ''
-                    result.details.append('skip %s [%s] %s%s'
-                                          % (entry.split('/')[-1], info['category'],
-                                             info['reason'], dim))
                 continue
 
             if info['action'] == 'svg-repair':
@@ -1436,6 +1484,12 @@ def _fix_cover(zf, cover_name, names, settings, result, replacements):
     colour = settings['cover_color'] if settings['dark_cover'] else None
 
     info = classify_page(zf, cover_name, names, 0.0)
+    root = parse_xhtml(cover_text)
+    if root is not None and _is_fixed_layout(root):
+        info = _skip(cover_name, *FIXED_LAYOUT)
+    if info is not None and info['category'] in ('fixed-layout', 'interactive'):
+        _record(result, info)
+        return False
     if info is not None and info['action'] == 'rewrite':
         w, h = info['dims']
         replacements[cover_name] = build_svg_page(

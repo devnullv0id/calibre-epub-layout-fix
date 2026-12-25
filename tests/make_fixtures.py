@@ -460,6 +460,53 @@ build("textcover.epub", {
     "content.opf": guide("front.xhtml"),
 })
 
+# ---- 18. image pages that hold more than their image ----
+# A rebuilt page has room for the picture and nothing else, so the first five have to stay as they
+# are. The last two only look similar: a link to a page that is not there is no loss, and a
+# viewport without a size in pixels says nothing about the page.
+plate = '<img src="map.png" class="imgfull" alt="Map"/>'
+fixed_size = '\n    <meta name="viewport" content="width=1200, height=1800"/>'
+build("interactive.epub", {
+    "style.css": CSS,
+    "map.png": png(1200, 1800),
+    "clip.mp4": b"not really a film",
+    "linked.xhtml": page('<div><a href="text.xhtml">%s</a></div>' % plate),
+    "areas.xhtml": page('<div>%s<map name="m"><area shape="rect" coords="0,0,99,99" '
+                        'href="text.xhtml" alt="North"/></map></div>'
+                        % plate.replace('<img', '<img usemap="#m"')),
+    "film.xhtml": page('<div><video src="clip.mp4" controls="controls">%s</video></div>' % plate),
+    "fixed.xhtml": page('<div>%s</div>' % plate, fixed_size),
+    "fixedsvg.xhtml": stretched.replace('</title>', '</title>' + fixed_size),
+    "deadlink.xhtml": page('<div><a href="gone.xhtml" id="m1">%s</a></div>' % plate),
+    "device.xhtml": page('<div>%s</div>' % plate, '\n    <meta name="viewport" '
+                         'content="width=device-width, initial-scale=1.0"/>'),
+    "text.xhtml": page('<p>The north. <a href="deadlink.xhtml#m1">Map</a></p>'),
+    "content.opf": opf("3.0", [(n, n + ".xhtml", "application/xhtml+xml") for n in
+                               ("linked", "areas", "film", "fixed", "fixedsvg", "deadlink",
+                                "device", "text")]
+                       + [("css", "style.css", "text/css"), ("img", "map.png", "image/png"),
+                          ("clip", "clip.mp4", "video/mp4")],
+                       ["linked", "areas", "film", "fixed", "fixedsvg", "deadlink", "device",
+                        "text"]),
+})
+
+# The same goes for a cover. The second one is a sound SVG page, so nothing but the dark background
+# and the margins would change, and a page with a size of its own needs neither.
+build("linkedcover.epub", {
+    "style.css": CSS,
+    "cover.png": png(1200, 1800),
+    "front.xhtml": page('<div><a href="front.xhtml#top"><img src="cover.png" alt="Cover"/></a>'
+                        '</div>').replace('<body', '<body id="top"'),
+    "content.opf": guide("front.xhtml"),
+})
+build("fixedcover.epub", {
+    "style.css": CSS,
+    "cover.png": png(1200, 1800),
+    "front.xhtml": svg_cover.replace(' preserveAspectRatio="none"', '').replace(
+        '</title>\n', '</title>%s\n' % fixed_size),
+    "content.opf": guide("front.xhtml"),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

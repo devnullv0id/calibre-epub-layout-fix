@@ -199,8 +199,9 @@ displays. Percentage widths compound down the ancestor chain: a `body` at `39.96
 alone would mistake ornaments for full-page art.
 
 A page qualifies when its `<body>` contains no text and exactly one `<img>`, it is not already
-SVG-wrapped, and the effective width is at least the configured threshold. Every image-bearing page
-that is *not* rewritten is recorded with a reason:
+SVG-wrapped, and the effective width is at least the configured threshold. It is still left alone if
+rebuilding would cost it something: a link around the image, an image map, video or other media, or
+a fixed page size. Every image-bearing page that is *not* rewritten is recorded with a reason:
 
 | Category | Meaning |
 |---|---|
@@ -209,6 +210,8 @@ that is *not* rewritten is recorded with a reason:
 | `multi-image` | More than one image; rewriting would drop all but one |
 | `too-narrow` | Displayed below the threshold, so probably a deliberate ornament |
 | `unreadable-image` | Image format whose dimensions could not be read |
+| `interactive` | The image is a link or has clickable areas, or the page plays media |
+| `fixed-layout` | The page states its own size in pixels, as in fixed-layout books |
 | `already-svg-ok` | Already a correct SVG page object |
 
 The 80% threshold comes from measuring a 996-book library: genuine full-page art lands at 90–100%,
