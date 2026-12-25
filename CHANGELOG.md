@@ -147,6 +147,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Series, tags, publisher, comments, rating or ISBN that you had removed in calibre were back in a
   converted book, taken from the file it was made of. It has what the library has now, as with
   calibre's own conversion.
+- Of a book that has only other formats, such as ODT, RTF and TXT, any one was converted, and possibly
+  another one after a restart. The order set in calibre decides between them now.
 - A book that had been converted or polished before was converted from the result of that, so the
   changes added up. It is converted from its original now, as calibre does it.
 - When a single book was converted, the *EPUB output* page of calibre's window won over the plugin's

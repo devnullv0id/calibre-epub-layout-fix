@@ -660,10 +660,21 @@ def check_unreadable_formats(legacy_db, tmp):
 
 
 def check_conversion_source(legacy_db, tmp):
-    """A book that was changed is converted from its original, as calibre does it."""
+    """The format calibre would take, and its original if the book has been changed."""
     print('\n=== what a book is converted from ===')
     from calibre.ebooks.metadata.book.base import Metadata
-    from calibre_plugins.epub_layout_fix import ui
+    from calibre.utils.config import prefs
+    from calibre_plugins.epub_layout_fix import jobs, ui
+
+    order = [f for f in prefs['input_format_order'] if f in ('LIT', 'HTML', 'ODT', 'RTF', 'TXT')]
+    for wanted in (order, order[::-1]):
+        calibres, prefs['input_format_order'] = prefs['input_format_order'], wanted
+        try:
+            picked = [jobs.pick_source(set(wanted[i:])) for i in range(len(wanted))]
+        finally:
+            prefs['input_format_order'] = calibres
+        check('source', len(order) == 5 and picked == wanted,
+              'formats the plugin has no opinion on go by the order set in calibre: %s' % picked)
 
     act = ui.ConvertAndFixGui(FakeGui(legacy_db), None)
     act.gui = act.parent()
