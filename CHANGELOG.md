@@ -66,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Image pages and covers that contain `&nbsp;`, or any other character written by its HTML name, were
   listed as `unparsable` and left as they were. They are repaired like any other page now. On a page
   of text with a dead link, such a name even made the plugin give up the whole book.
+- **One fault made the plugin give up the whole book**, and every repair with it. An image with `&` or
+  `'` in its name was enough, or something that was wrong with the book before: no `mimetype` entry,
+  a link to an image it does not have, a page that is not well-formed. Only damage done by the run
+  itself keeps a book from being saved now.
 
 ### Added
 

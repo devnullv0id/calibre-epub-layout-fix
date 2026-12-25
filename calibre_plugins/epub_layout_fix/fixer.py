@@ -1286,8 +1286,18 @@ def write_epub(src_path, dest_path, replacements):
                 zout.writestr(zi, data)
 
 
+def _broken_refs(text, entry, names):
+    """The files the SVGs on a page refer to and the book does not contain."""
+    refs = [el.attributes.get('xlink:href', '') for el in find_elements(text)]
+    return {resolve_path(entry, ref) for ref in refs if is_missing(entry, ref, names)}
+
+
 def verify_epub(original_path, new_path, changed):
-    """Return a list of problems; empty means the rebuild is sound."""
+    """Return a list of problems; empty means the rebuild is sound.
+
+    Only what this run broke is a problem. A fault the book arrived with stays its own, and is no
+    reason to throw the repairs away.
+    """
     problems = []
     with open_epub(original_path) as zo, open_epub(new_path) as zn:
         old = {i.filename: i for i in zo.infolist() if not i.filename.endswith('/')}
@@ -1302,24 +1312,23 @@ def verify_epub(original_path, new_path, changed):
 
         first = zn.infolist()[0]
         if first.filename != 'mimetype':
-            problems.append("first entry is '%s', not 'mimetype'" % first.filename)
+            if 'mimetype' in old:
+                problems.append("first entry is '%s', not 'mimetype'" % first.filename)
         elif first.compress_type != zipfile.ZIP_STORED:
             problems.append('mimetype is not stored uncompressed')
 
-        names = set(new)
         for name in changed:
             if not re.search(r'\.(x?html?|opf)$', name.lower()):
                 continue
-            t = _text(zn, name)
-            if t is None:
+            was, now = _text(zo, name), _text(zn, name)
+            if now is None:
                 problems.append('changed entry missing: %s' % name)
                 continue
-            if parse_xhtml(t) is None:
+            if parse_xhtml(now) is None and parse_xhtml(was) is not None:
                 problems.append('not well-formed XML: %s' % name)
-            for m in re.finditer(r'xlink:href\s*=\s*"([^"]+)"', t):
-                tgt = resolve_path(name, m.group(1))
-                if tgt and tgt not in names:
-                    problems.append('broken image ref in %s: %s' % (name, tgt))
+            for target in sorted(_broken_refs(now, name, set(new))
+                                 - _broken_refs(was, name, set(old))):
+                problems.append('broken image ref in %s: %s' % (name, target))
 
         for name, info in old.items():
             if name in changed or name not in new:

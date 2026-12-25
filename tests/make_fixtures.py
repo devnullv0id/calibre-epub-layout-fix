@@ -632,6 +632,16 @@ build("entities.epub", {
                                ("img", "map.png", "image/png")], ["cover", "p1", "p2"]),
 })
 
+# ---- 25. an image whose name has to be escaped in a page ----
+build("imagename.epub", {
+    "style.css": CSS,
+    "Tom & Jerry's.png": png(1200, 1800),
+    "p1.xhtml": page('<div>%s</div>' % plate.replace('map.png', "Tom%20&amp;%20Jerry's.png")),
+    "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "Tom%20&amp;%20Jerry's.png", "image/png")], ["p1"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

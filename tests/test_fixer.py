@@ -198,12 +198,23 @@ def test_fixtures(workdir):
 
 
 # ----------------------------------------------------------------------------------
-def fixed(workdir, name, changes=(), **overrides):
-    """One fixture, freshly copied and fixed. -> ``(result, zip)``
+def altered(src, dest, changes=(), without=None):
+    """Copy a book, exchanging bytes - ``changes`` are ``(entry, old, new)`` - or leaving out an
+    entry, for books too broken to be among the fixtures."""
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dest, 'w') as zout:
+        for info in zin.infolist():
+            if info.filename == without:
+                continue
+            data = zin.read(info)
+            for entry, old, new in changes:
+                if entry == info.filename:
+                    assert old in data, (entry, old)
+                    data = data.replace(old, new)
+            zout.writestr(info, data)
 
-    ``changes`` are ``(entry, old, new)`` bytes to exchange before the fix, for books too broken to
-    be among the fixtures.
-    """
+
+def fixed(workdir, name, changes=(), without=None, **overrides):
+    """One fixture, freshly copied, altered if need be, and fixed. -> ``(result, zip)``"""
     src = os.path.join(workdir, 'fixtures-src')
     if not os.path.isdir(src):
         subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
@@ -211,16 +222,8 @@ def fixed(workdir, name, changes=(), **overrides):
         shutil.move(os.path.join(HERE, 'fixtures'), src)
     work = os.path.join(workdir, 'one-%d.epub' % CHECKS[0])
     shutil.copy(os.path.join(src, name + '.epub'), work)
-    if changes:
-        with zipfile.ZipFile(os.path.join(src, name + '.epub')) as zin:
-            with zipfile.ZipFile(work, 'w') as zout:
-                for info in zin.infolist():
-                    data = zin.read(info)
-                    for entry, old, new in changes:
-                        if entry == info.filename:
-                            assert old in data, (entry, old)
-                            data = data.replace(old, new)
-                    zout.writestr(info, data)
+    if changes or without:
+        altered(os.path.join(src, name + '.epub'), work, changes, without)
     res = fixer.fix_epub(work, dict(fixer.DEFAULT_SETTINGS, **overrides))
     check(name, not res.error and not res.problems,
           'fixed without a problem: %s' % (res.error or res.problems or 'ok'))
@@ -491,6 +494,50 @@ def test_entities(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_verification(workdir):
+    print('\n=== the check before a book is replaced ===')
+    res, z = fixed(workdir, 'imagename')
+    image = parsed(z.read('p1.xhtml')).find('.//%simage' % SVG)
+    check('imagename', image is not None and image.get(XLINK + 'href') == "Tom%20&%20Jerry's.png",
+          'an image with & and an apostrophe in its name is found again: %s' % res.problems)
+
+    # ---- what was wrong with a book before is no reason to refuse it ----
+    res, z = fixed(workdir, 'svgnone', [('p1.xhtml', b'"map.png"', b'"gone.png"')])
+    check('verify', res.svg_repaired == 1 and b'xMidYMid meet' in z.read('p1.xhtml'),
+          'a page is repaired although its image is missing: %s' % res.problems)
+    res, z = fixed(workdir, 'linknames', [('p1.xhtml', b'</p>', b'')])
+    check('verify', res.dead_links == 1 and b'gone.xhtml' not in z.read('p1.xhtml'),
+          'a page is repaired although it is not well-formed: %s' % res.problems)
+    res, z = fixed(workdir, 'svgnone', without='mimetype')
+    check('verify', res.changed and 'mimetype' not in z.namelist(),
+          'a book without a mimetype entry is repaired: %s' % res.problems)
+
+    # ---- what the run did is ----
+    def problems(changes=(), without=None):
+        """What the check says if a run did this to a sound book."""
+        now = os.path.join(workdir, 'damaged.epub')
+        altered(os.path.join(workdir, 'fixtures-src', 'svgnone.epub'), now, changes, without)
+        return fixer.verify_epub(os.path.join(workdir, 'fixtures-src', 'svgnone.epub'), now,
+                                 {'p1.xhtml'})
+
+    check('verify', problems([('p1.xhtml', b'"none"', b'"xMidYMid meet"')]) == [],
+          'a page that is only repaired passes')
+    for what, damage, said in (
+            ('a page that no longer parses', dict(changes=[('p1.xhtml', b'</div>', b'')]),
+             'not well-formed XML: p1.xhtml'),
+            ('a link to an image that is not there',
+             dict(changes=[('p1.xhtml', b'"map.png"', b"'gone.png'")]),
+             'broken image ref in p1.xhtml: gone.png'),
+            ('a lost file', dict(without='map.png'), 'entries lost: map.png'),
+            ('a file it had no business with',
+             dict(changes=[('content.opf', b'Fixture', b'Changed')]),
+             'unexpectedly modified: content.opf'),
+            ('a lost mimetype', dict(without='mimetype'), 'entries lost: mimetype')):
+        found = problems(**damage)
+        check('verify', said in found, '%s is refused: %s' % (what, found))
+
+
+# ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
     'image_pages': 56,
@@ -580,6 +627,7 @@ def main():
         test_encodings(workdir)
         test_file_names(workdir)
         test_entities(workdir)
+        test_verification(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:
