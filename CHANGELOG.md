@@ -178,6 +178,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   every link had gone untested while anchor preservation is a headline feature. The `anchors.epub`
   fixture gained the nav and NCX links its name always implied, so the check has something to bite
   on in CI rather than only against real books.
+- `tests/test_fixer.py` compares the decision about every page of a folder of real books with the
+  one recorded before, and lists the pages that are judged differently. It takes the place of the
+  parity test, which compared totals with those of the PowerShell script and only worked with the
+  same 21 books.
 
 ## [0.2.0] - 2026-08-06
 

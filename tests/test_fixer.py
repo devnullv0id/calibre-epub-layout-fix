@@ -7,13 +7,15 @@ Run with a plain interpreter - the engine imports nothing from calibre or Qt:
 
 Three groups:
   * fixtures   - synthetic EPUBs covering cases the real library does not contain
-  * parity     - the same 21-book library the PowerShell script was validated against,
-                 asserting identical numbers. A port that differs is a bug.
+  * reference  - a folder of real books, if there is one: every page has to be judged the way it
+                 was when --record was given. A page judged differently is a bug, or a change to
+                 look at and record.
   * idempotency- a second run must change nothing
 """
 
 import html
 import io
+import json
 import os
 import re
 import shutil
@@ -595,24 +597,12 @@ def test_sizes(workdir):
 
 
 # ----------------------------------------------------------------------------------
-#: Ground truth from the verified PowerShell run over the same 21 books.
-PARITY_EXPECTED = {
-    'image_pages': 56,
-    'svg_repaired': 0,
-    'covers': 21,
-    'ledger': {
-        'has-text': 1090,
-        'full-page-image': 56,
-        'captioned-candidate': 11,
-        'too-narrow': 3,
-        'already-svg-ok': 2,
-        'multi-image': 1,
-    },
-}
+#: Every page the engine can rebuild is rebuilt, so more of it is at work than by default.
+REFERENCE_SETTINGS = {'fix_captioned': True, 'fix_multi_image': True}
 
 
-def test_parity(workdir, reference):
-    print('\n=== parity with the PowerShell engine (21-book library) ===')
+def test_reference(workdir, reference, record):
+    print('\n=== reference books ===')
     lib = os.path.join(workdir, 'lib')
     shutil.copytree(reference, lib)
 
@@ -622,40 +612,42 @@ def test_parity(workdir, reference):
             if f.lower().endswith(('.epub', '.kepub')):
                 books.append(os.path.join(dp, f))
     books.sort()
-    check('parity', len(books) == 21, 'found %d books' % len(books))
+    check('reference', books, 'found %d books' % len(books))
 
-    totals = {'image_pages': 0, 'svg_repaired': 0, 'covers': 0}
-    ledger = {}
+    decisions = {}
     for b in books:
-        r = fixer.fix_epub(b)
+        name = os.path.relpath(b, lib).replace(os.sep, '/')
+        r = fixer.fix_epub(b, REFERENCE_SETTINGS)
         if r.error:
-            check('parity', False, '%s errored: %s' % (os.path.basename(b), r.error))
-            continue
+            check('reference', False, '%s errored: %s' % (name, r.error))
         if r.problems:
-            check('parity', False, '%s failed verification: %s'
-                  % (os.path.basename(b), r.problems[0]))
-        totals['image_pages'] += r.image_pages
-        totals['svg_repaired'] += r.svg_repaired
-        totals['covers'] += 1 if r.cover_fixed else 0
-        for e in r.ledger:
-            ledger[e['category']] = ledger.get(e['category'], 0) + 1
+            check('reference', False, '%s failed verification: %s' % (name, r.problems[0]))
+        decisions[name] = [r.summary()] + sorted('%(page)s: %(action)s, %(category)s' % e
+                                                 for e in r.ledger)
 
-    for k, want in (('image_pages', PARITY_EXPECTED['image_pages']),
-                    ('svg_repaired', PARITY_EXPECTED['svg_repaired']),
-                    ('covers', PARITY_EXPECTED['covers'])):
-        check('parity', totals[k] == want, '%s: %d (expected %d)' % (k, totals[k], want))
-
-    for cat, want in PARITY_EXPECTED['ledger'].items():
-        got = ledger.get(cat, 0)
-        check('parity', got == want, 'ledger %-20s %5d (expected %d)' % (cat, got, want))
-    extra = set(ledger) - set(PARITY_EXPECTED['ledger'])
-    check('parity', not extra, 'no unexpected ledger categories%s'
-          % ('' if not extra else ' -> %s' % sorted(extra)))
+    # beside the books, which are not in the repository either
+    path = os.path.join(reference, 'decisions.json')
+    if record:
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(decisions, f, ensure_ascii=False, indent=1)
+        print('  recorded in %s' % path)
+    elif not os.path.exists(path):
+        check('reference', False, 'nothing to compare with, --record writes %s' % path)
+    else:
+        with open(path, encoding='utf-8') as f:
+            recorded = json.load(f)
+        for name in sorted(set(recorded) | set(decisions)):
+            was, now = recorded.get(name, []), decisions.get(name, [])
+            check('reference', was == now, '%s: %s' % (name, now[0] if now else 'book is missing'))
+            for word, lines, others in (('was', was, now), ('now', now, was)):
+                for line in lines:
+                    if line not in others:
+                        print('          %s  %s' % (word, line))
 
     print('\n=== idempotency ===')
     second = {'image_pages': 0, 'svg_repaired': 0, 'covers': 0, 'changed': 0}
     for b in books:
-        r = fixer.fix_epub(b)
+        r = fixer.fix_epub(b, REFERENCE_SETTINGS)
         second['image_pages'] += r.image_pages
         second['svg_repaired'] += r.svg_repaired
         second['covers'] += 1 if r.cover_fixed else 0
@@ -668,9 +660,10 @@ def test_parity(workdir, reference):
 
 # ----------------------------------------------------------------------------------
 def main():
+    args = [a for a in sys.argv[1:] if a != '--record']
     reference = None
-    if len(sys.argv) > 1:
-        reference = sys.argv[1]
+    if args:
+        reference = args[0]
     elif os.path.isdir(os.environ.get('EPLF_REFERENCE_LIB', '')):
         reference = os.environ['EPLF_REFERENCE_LIB']
 
@@ -687,10 +680,10 @@ def main():
         test_verification(workdir)
         test_sizes(workdir)
         if reference and os.path.isdir(reference):
-            test_parity(workdir, reference)
+            test_reference(workdir, reference, '--record' in sys.argv)
         else:
-            print('\n=== parity SKIPPED ===')
-            print('  pass the 21-book reference library as argv[1] or set EPLF_REFERENCE_LIB')
+            print('\n=== reference books SKIPPED ===')
+            print('  pass a folder of books as argv[1] or set EPLF_REFERENCE_LIB')
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 

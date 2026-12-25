@@ -39,7 +39,7 @@ on one it cannot find, or on the deprecated v3. So GitHub keeps the action and F
 ## Tests
 
 ```
-python tests/test_fixer.py [reference-library]    # engine: fixtures, parity, idempotency
+python tests/test_fixer.py [reference-books]      # engine: fixtures, reference books, idempotency
 python tests/test_matrix.py [book ...]            # every setting x every book, engine only
 calibre-debug tests/test_matrix.py [book ...]     # ... plus the pipeline and settings plumbing
 calibre-debug tests/smoke_gui.py                  # Qt widgets, offscreen
@@ -59,8 +59,10 @@ The suites that drive calibre load the **installed** plugin, not the working tre
 `python build.py --install` first or you will be testing the last build.
 
 The engine imports nothing from calibre or Qt, so `test_fixer.py` runs under a plain interpreter.
-Its parity test checks for identical results to the PowerShell implementation this was ported from,
-across the same 21-book library.
+Hand it a folder of real books, or set `EPLF_REFERENCE_LIB`, and it also checks that every page of
+them is judged the way it was when that was recorded, and lists the pages that are not. `--record`
+writes the decisions to `decisions.json` in that folder: once for a new folder, and again after a
+change that was meant to alter them. The books are not in the repository, so any varied set will do.
 
 `test_matrix.py` is the broad one. It crosses eleven settings combinations with every fixture and any
 books you hand it (or a folder in `EPLF_BOOKS`), then checks what has to hold whatever is switched
