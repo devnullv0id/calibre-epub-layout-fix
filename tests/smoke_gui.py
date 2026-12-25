@@ -116,6 +116,21 @@ def main():
         w.commit()
     check('PolishWidget builds and commits', build_polish_panel)
 
+    def use_calibres_settings():
+        """calibre shows an operation it has not saved as off, so that is what its settings say."""
+        from calibre.gui2 import gprefs
+        w, saved = panel.PolishWidget(None), gprefs.get('polishing_settings')
+        try:
+            for settings in ({}, {'subset': True}):
+                gprefs['polishing_settings'] = settings
+                w._set_all(True)
+                w._load_calibre_defaults()
+                on = {k: True for k, box in w.boxes.items() if box.isChecked()}
+                assert on == settings, on
+        finally:
+            gprefs['polishing_settings'] = saved or {}
+    check("the button takes calibre's settings over as they are", use_calibres_settings)
+
     def build_automation_panel():
         w = panel.AutomationWidget(None)
         assert w.TITLE

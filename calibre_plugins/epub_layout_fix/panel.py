@@ -331,9 +331,9 @@ class PolishWidget(_PluginWidget):
             cb.setChecked(bool(state))
 
     def _load_calibre_defaults(self):
-        for key, value in calibre_polish_defaults().items():
-            if key in self.boxes:
-                self.boxes[key].setChecked(bool(value))
+        saved = calibre_polish_defaults()
+        for key, cb in self.boxes.items():
+            cb.setChecked(bool(saved.get(key, False)))
 
     def load(self, prefs=prefs):
         self.enabled.setChecked(bool(prefs.get('polish_enabled', True)))

@@ -132,6 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With no settings of its own, the polish stage goes by those of calibre's Polish window. If only
   *Update metadata* or *Update the cover* was ticked there, which it leaves to calibre, every book was
   unpacked and packed again for nothing, and `--polish` did not say that it has nothing to do.
+- *Use calibre's settings* on the Polish page did nothing if you had never used calibre's own Polish
+  window. It switches everything off now, which is what that window shows.
 - **Work that had been done was thrown away if the layout needed no repair.** The buttons only saved
   a book that the layout fix had changed. A converted book is always saved now, and so is one that
   polish or beautify changed. An upgrade to EPUB 3 alone is still no reason to replace a book.
