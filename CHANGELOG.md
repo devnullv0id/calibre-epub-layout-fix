@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   became a replacement character when a page was changed, in ISO-8859-1 as in Windows-1252 or UTF-16.
   Pages are read in the encoding they declare and saved in the same one. A file that is not in the
   encoding it declares is left alone and listed in the report.
+- **Files with an umlaut or accent in their name could get lost.** Not every tool sets the zip flag
+  that says a name is in UTF-8, and such files came out renamed, `Einf├╝hrung.xhtml` for
+  `Einführung.xhtml`, with nothing in the book pointing at them any more. The names are read as
+  the UTF-8 they are, and the flag is set.
 - Rebuilt pages keep their own language and title. They all claimed to be English, so a screen
   reader read the image description of a German book in an English voice, and had the file name for
   a title.

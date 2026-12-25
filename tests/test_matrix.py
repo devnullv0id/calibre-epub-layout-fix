@@ -70,7 +70,7 @@ def same_name(name):
 def unresolved_refs(path):
     """Every href/src/xlink:href in the book that points at a file which is not there."""
     bad = []
-    with zipfile.ZipFile(path) as z:
+    with fixer.open_epub(path) as z:
         entries = [i.filename for i in z.infolist()]
         names = {same_name(n) for n in entries}
         for n in sorted(entries):
@@ -98,7 +98,7 @@ def dangling_fragments(path):
     as thoroughly by a missing ``id`` as by a missing file.
     """
     out = set()
-    with zipfile.ZipFile(path) as z:
+    with fixer.open_epub(path) as z:
         names = {i.filename for i in z.infolist() if not i.filename.endswith('/')}
         textish = [n for n in sorted(names)
                    if n.lower().endswith(('.xhtml', '.html', '.htm', '.opf', '.ncx'))]
@@ -129,7 +129,7 @@ def dangling_fragments(path):
 def doubled_ids(path):
     """Every id a page declares more than once, which leaves it open where a link to it leads."""
     out = set()
-    with zipfile.ZipFile(path) as z:
+    with fixer.open_epub(path) as z:
         for n in z.namelist():
             if n.lower().endswith(('.xhtml', '.html', '.htm')):
                 ids = re.findall(r'\bid\s*=\s*"([^"]+)"', z.read(n).decode('utf-8', 'replace'))
@@ -139,7 +139,7 @@ def doubled_ids(path):
 
 def assert_sound(group, label, original, path, changed_entries, anchors_kept=True):
     """Everything that must be true of a rebuilt book, whatever the settings were."""
-    with zipfile.ZipFile(path) as z:
+    with fixer.open_epub(path) as z:
         infos = [i for i in z.infolist() if not i.filename.endswith('/')]
         first = z.infolist()[0]
         check(group, first.filename == 'mimetype' and first.compress_type == zipfile.ZIP_STORED,
@@ -155,7 +155,7 @@ def assert_sound(group, label, original, path, changed_entries, anchors_kept=Tru
             except ET.ParseError as e:
                 malformed[i.filename] = e
 
-    with zipfile.ZipFile(original) as z:
+    with fixer.open_epub(original) as z:
         old = {i.filename: i.CRC for i in z.infolist() if not i.filename.endswith('/')}
 
     # a book may arrive with a broken page, as long as it is not one this run wrote
@@ -192,14 +192,14 @@ def assert_sound(group, label, original, path, changed_entries, anchors_kept=Tru
 
 
 def changed_entries_of(original, path):
-    with zipfile.ZipFile(original) as a, zipfile.ZipFile(path) as b:
+    with fixer.open_epub(original) as a, fixer.open_epub(path) as b:
         oa = {i.filename: i.CRC for i in a.infolist() if not i.filename.endswith('/')}
         ob = {i.filename: i.CRC for i in b.infolist() if not i.filename.endswith('/')}
     return {n for n in set(oa) & set(ob) if oa[n] != ob[n]}
 
 
 def read(path, name):
-    with zipfile.ZipFile(path) as z:
+    with fixer.open_epub(path) as z:
         try:
             return z.read(name).decode('utf-8', 'replace')
         except KeyError:
@@ -207,7 +207,7 @@ def read(path, name):
 
 
 def pages(path):
-    with zipfile.ZipFile(path) as z:
+    with fixer.open_epub(path) as z:
         return {n: z.read(n).decode('utf-8', 'replace')
                 for n in z.namelist() if n.lower().endswith(('.xhtml', '.html'))}
 
@@ -261,11 +261,11 @@ def run_matrix(book, workdir):
         # --- the setting actually did what it says ---
         txt = pages(work)
         src = pages(book)
-        cover = fixer.find_cover_page(zipfile.ZipFile(book),
-                                      [i.filename for i in zipfile.ZipFile(book).infolist()],
-                                      fixer.find_opf(zipfile.ZipFile(book),
+        cover = fixer.find_cover_page(fixer.open_epub(book),
+                                      [i.filename for i in fixer.open_epub(book).infolist()],
+                                      fixer.find_opf(fixer.open_epub(book),
                                                      [i.filename for i in
-                                                      zipfile.ZipFile(book).infolist()]))
+                                                      fixer.open_epub(book).infolist()]))
         # What matters is what this run *added*, not what the book already had. A book that has
         # been through the plugin before carries these markers in its input, and hand a real
         # library to EPLF_BOOKS and most of it will have. Comparing against the output alone
@@ -417,7 +417,7 @@ def run_pipeline_matrix(book, workdir):
                   '%s/%s: "leave as-is" left EPUB %s alone (got %s)'
                   % (name, label, source_version, version))
 
-        with zipfile.ZipFile(work) as z:
+        with fixer.open_epub(work) as z:
             names = [i.filename for i in z.infolist()]
             opf = z.read(fixer.find_opf(z, names)).decode('utf-8', 'replace')
         # the manifest property is EPUB 3 grammar, so it must follow the *output* version

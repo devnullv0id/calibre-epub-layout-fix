@@ -387,6 +387,25 @@ def find_elements(text):
 # Archive helpers
 # --------------------------------------------------------------------------------------
 
+def open_epub(path):
+    """The book as an open zip file, with its file names read as UTF-8.
+
+    That is what names in an EPUB are written in, but not every tool sets the zip flag that says
+    so. ``zipfile`` takes the names for the code page of an old PC then: they match nothing in the
+    book, and writing them back would rename the files for good.
+    """
+    zf = zipfile.ZipFile(path)
+    for info in zf.infolist():
+        if info.flag_bits & 0x800:                             # says that it is UTF-8
+            continue
+        try:
+            info.filename = info.filename.encode('cp437').decode('utf-8')
+        except UnicodeError:                                   # not UTF-8 after all
+            continue
+        zf.NameToInfo[info.filename] = info
+    return zf
+
+
 def resolve_path(base_entry, relative):
     """Resolve ``relative`` against ``base_entry``'s folder, returning a zip entry name."""
     if not relative:
@@ -496,7 +515,7 @@ def epub_version(path):
     ``properties="svg"`` manifest attribute only exists in EPUB 3.
     """
     try:
-        with zipfile.ZipFile(path) as zf:
+        with open_epub(path) as zf:
             names = [i.filename for i in zf.infolist() if not i.filename.endswith('/')]
             opf_name = find_opf(zf, names)
             if not opf_name:
@@ -1229,7 +1248,7 @@ def add_opf_svg_property(opf_text, href):
 
 def write_epub(src_path, dest_path, replacements):
     """Rebuild the archive with ``mimetype`` first and STORED, everything else as it was."""
-    with zipfile.ZipFile(src_path, 'r') as zin:
+    with open_epub(src_path) as zin:
         infos = [i for i in zin.infolist() if not i.filename.endswith('/')]
         ordered = ([i for i in infos if i.filename == 'mimetype']
                    + [i for i in infos if i.filename != 'mimetype'])
@@ -1254,7 +1273,7 @@ def write_epub(src_path, dest_path, replacements):
 def verify_epub(original_path, new_path, changed):
     """Return a list of problems; empty means the rebuild is sound."""
     problems = []
-    with zipfile.ZipFile(original_path) as zo, zipfile.ZipFile(new_path) as zn:
+    with open_epub(original_path) as zo, open_epub(new_path) as zn:
         old = {i.filename: i for i in zo.infolist() if not i.filename.endswith('/')}
         new = {i.filename: i for i in zn.infolist() if not i.filename.endswith('/')}
 
@@ -1619,7 +1638,7 @@ def analyze_epub(path, settings=None):
     settings = dict(DEFAULT_SETTINGS, **(settings or {}))
     result = Result(path)
     try:
-        with zipfile.ZipFile(path) as zf:
+        with open_epub(path) as zf:
             names = [i.filename for i in zf.infolist() if not i.filename.endswith('/')]
             replacements = _plan(zf, names, settings, result)
         result.changed = bool(replacements)
@@ -1637,7 +1656,7 @@ def fix_epub(path, settings=None, dest=None):
     settings = dict(DEFAULT_SETTINGS, **(settings or {}))
     result = Result(path)
     try:
-        with zipfile.ZipFile(path) as zf:
+        with open_epub(path) as zf:
             names = [i.filename for i in zf.infolist() if not i.filename.endswith('/')]
             replacements = _plan(zf, names, settings, result)
 

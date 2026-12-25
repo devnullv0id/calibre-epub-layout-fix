@@ -12,6 +12,7 @@ Three groups:
   * idempotency- a second run must change nothing
 """
 
+import io
 import os
 import shutil
 import subprocess
@@ -198,15 +199,17 @@ def fixed(workdir, name, changes=(), **overrides):
                        check=True, capture_output=True, cwd=HERE)
         shutil.move(os.path.join(HERE, 'fixtures'), src)
     work = os.path.join(workdir, 'one-%d.epub' % CHECKS[0])
-    with zipfile.ZipFile(os.path.join(src, name + '.epub')) as zin:
-        with zipfile.ZipFile(work, 'w') as zout:
-            for info in zin.infolist():
-                data = zin.read(info)
-                for entry, old, new in changes:
-                    if entry == info.filename:
-                        assert old in data, (entry, old)
-                        data = data.replace(old, new)
-                zout.writestr(info, data)
+    shutil.copy(os.path.join(src, name + '.epub'), work)
+    if changes:
+        with zipfile.ZipFile(os.path.join(src, name + '.epub')) as zin:
+            with zipfile.ZipFile(work, 'w') as zout:
+                for info in zin.infolist():
+                    data = zin.read(info)
+                    for entry, old, new in changes:
+                        if entry == info.filename:
+                            assert old in data, (entry, old)
+                            data = data.replace(old, new)
+                    zout.writestr(info, data)
     res = fixer.fix_epub(work, dict(fixer.DEFAULT_SETTINGS, **overrides))
     check(name, not res.error and not res.problems,
           'fixed without a problem: %s' % (res.error or res.problems or 'ok'))
@@ -427,6 +430,27 @@ def test_encodings(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_file_names(workdir):
+    print('\n=== file names ===')
+    res, z = fixed(workdir, 'unflagged')
+    names = sorted(i.filename for i in z.infolist() if i.flag_bits & 0x800)
+    check('unflagged', names == ['Einf\u00fchrung.xhtml', 'K\u00e4rnten.png'],
+          'names in UTF-8 stay what they are, and say so now: %s' % ascii(names))
+    check('unflagged', res.image_pages == 1 and 'xlink:href="K\u00e4rnten.png"'
+          in page(z, 'Einf\u00fchrung.xhtml'), 'the page and its image are found: %s' % res.ledger)
+    check('unflagged', '<a href="Einf%C3%BChrung.xhtml">' in page(z, 'p2.xhtml'),
+          'a link to such a file is not dead')
+
+    # two bytes for two letters this time, the way an old PC wrote them
+    with open(os.path.join(workdir, 'fixtures-src', 'unflagged.epub'), 'rb') as f:
+        old_style = f.read().replace(b'Einf\xc3\xbchrung', b'Einf\x81\x81hrung')
+    with fixer.open_epub(io.BytesIO(old_style)) as z:
+        check('unflagged', 'Einf\u00fc\u00fchrung.xhtml' in z.namelist()
+              and b'<svg' not in z.read('Einf\u00fc\u00fchrung.xhtml'),
+              'a name that is not UTF-8 is read as before')
+
+
+# ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
     'image_pages': 56,
@@ -514,6 +538,7 @@ def main():
         test_covers(workdir)
         test_rebuilt_pages(workdir)
         test_encodings(workdir)
+        test_file_names(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:

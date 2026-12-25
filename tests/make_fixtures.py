@@ -584,6 +584,27 @@ build("encodings.epub", {
                                ("img", "map.png", "image/png")], ["p1", "p2", "p3", "p4"]),
 })
 
+# ---- 23. file names in UTF-8 without the flag that says so ----
+# Names in an EPUB are UTF-8, but not every tool sets the zip flag for it. Python always does, so
+# the names are put in afterwards, in place of stand-ins of the same length.
+unflagged = build("unflagged.epub", {
+    "style.css": CSS,
+    "K--rnten.png": png(1200, 1800),
+    "Einf--hrung.xhtml": page('<div>%s</div>' % plate.replace('map.png', 'K\u00e4rnten.png')),
+    "p2.xhtml": page('<p><a href="Einf%C3%BChrung.xhtml">Introduction</a></p>'),
+    "content.opf": opf("3.0", [("p1", "Einf%C3%BChrung.xhtml", "application/xhtml+xml"),
+                               ("p2", "p2.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "K%C3%A4rnten.png", "image/png")], ["p1", "p2"]),
+})
+with open(unflagged, "rb") as f:
+    archive = f.read()
+for standin, name in ((b"Einf--hrung", "Einf\u00fchrung"), (b"K--rnten", "K\u00e4rnten")):
+    assert archive.count(standin) == 2                         # before the file and in the index
+    archive = archive.replace(standin, name.encode("utf-8"))
+with open(unflagged, "wb") as f:
+    f.write(archive)
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)
