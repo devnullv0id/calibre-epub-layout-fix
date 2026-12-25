@@ -1370,17 +1370,27 @@ def cover_rules(color=None):
             % (COVER_MARKER, bg, bg, COVER_END_MARKER))
 
 
+def _squeezed(css):
+    """CSS without what calibre changes about it when it writes a page: the spaces, the semicolon
+    at the end of a rule, and colours that can be shorter."""
+    css = re.sub(r'\s+', '', css.lower()).replace(';}', '}')
+    return re.sub(r'#([0-9a-f])\1([0-9a-f])\2([0-9a-f])\3(?![0-9a-f])', r'#\1\2\3', css)
+
+
 def set_cover_background(text, color=None):
     """Make the cover page full-bleed, optionally with letterbox bands.
 
     Idempotent: a previous run's block is replaced whole rather than patched, so re-running with a
-    different colour cannot leave two conflicting rule sets behind.
+    different colour cannot leave two conflicting rule sets behind. It stays if it says the same,
+    or a polish or beautify and this would take turns in changing the page.
     """
     rules = cover_rules(color)
 
-    if COVER_MARKER in text:
-        updated = _COVER_BLOCK_RE.sub(lambda _m: rules, text, count=1)
-        return updated, updated != text
+    block = _COVER_BLOCK_RE.search(text)
+    if block:
+        if _squeezed(block.group()) == _squeezed(rules):
+            return text, False
+        return text[:block.start()] + rules + text[block.end():], True
 
     m = re.search(r'</style>', text, re.I)
     if m:

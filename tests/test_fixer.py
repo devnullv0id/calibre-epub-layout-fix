@@ -379,6 +379,19 @@ def test_covers(workdir):
         check('cover', 'width: 0' not in t and 'p { margin: 0 }' in t and '#123456' in t
               and (own in t or not end), 'the block%s is replaced, nothing around it: %r' % (what, t))
         check('cover', not fixer.set_cover_background(t, '#123456')[1], 'and only once')
+
+    # the way calibre writes it after a polish or "Beautify all files"
+    block = ('<style>/* %s */\n  @page {\n    margin: 0;\n    padding: 0\n  }\n  html, html body {\n'
+             '    margin: 0 !important;\n    padding: 0 !important;\n    height: 100%% !important;\n'
+             '    background-color: #000 !important\n  }\n  body svg {\n    display: block;\n'
+             '    margin: 0 auto !important;\n    padding: 0;\n    width: auto !important;\n'
+             '    max-width: 100%% !important;\n    height: 100%% !important;\n'
+             '    background-color: #000 !important\n  }\n  /* %s */</style>'
+             % (fixer.COVER_MARKER, fixer.COVER_END_MARKER))
+    for colour, changes in (('#000000', False), ('#000001', True), (None, True)):
+        check('cover', fixer.set_cover_background(block, colour)[1] == changes,
+              'rules calibre has only written in another way %s for the colour %s'
+              % ('are replaced' if changes else 'stay', colour))
     for name in ('cover', 'imgcover'):
         res, _z = fixed(workdir, name, dark_cover=False)
         check(name, res.cover_fixed, 'a repaired cover counts without dark bands too: %s'
