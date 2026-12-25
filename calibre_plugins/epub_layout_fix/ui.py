@@ -542,7 +542,7 @@ class _BaseGui(InterfaceAction):
                 'title': db.field_for('title', book_id),
                 'path': out.name,
                 'convert_from': src.name,
-                # the metadata recommendation goes last so it wins over the dialog's
+                # calibre's window saves edited metadata in the library, so ours has the changes
                 'recommendations': list(book_recs) + metadata,
                 'settings': settings,
                 'polish_ops': polish_ops if polish_on else None,
