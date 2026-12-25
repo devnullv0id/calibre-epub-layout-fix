@@ -147,6 +147,11 @@ def make_convert_dialog(gui, db, book_id, preferred_input=None):
             self.groups.setCurrentIndex(self._groups_model.index(0))
             self.show_pane(0)
 
+        def restore_defaults(self):
+            Config.restore_defaults(self)
+            for panel in self.plugin_panels:
+                panel.restore_defaults()
+
     d = ConvertAndFixDialog(gui, db, book_id, preferred_input_format=preferred_input,
                             preferred_output_format='EPUB')
     force_epub_output(d)

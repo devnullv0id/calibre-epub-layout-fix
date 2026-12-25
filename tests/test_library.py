@@ -98,6 +98,28 @@ def check_convert_dialog(legacy_db, book_id):
     d.groups.setCurrentIndex(d._groups_model.index(0))
     check('dialog', d.scrollArea.widget() is d.widgets[0],
           'pane switching still works after the rebuild')
+
+    # the button of the window is meant for everything in it, but saves nothing by itself
+    from calibre_plugins.epub_layout_fix.config import prefs
+    saved = {k: prefs[k] for k in ('min_width_percent', 'polish_enabled')}
+
+    def shown():
+        layout, polish = [next(w for w in d.widgets if isinstance(w, cls))
+                          for cls in (LayoutFixWidget, PolishWidget)]
+        return layout.min_width.value(), polish.enabled.isChecked()
+
+    try:
+        prefs['min_width_percent'], prefs['polish_enabled'] = 42.0, False
+        d.setup_pipeline()
+        before = shown()
+        d.restore_defaults()
+        check('dialog', before == (42.0, False) and shown() == (80.0, True),
+              'Restore defaults resets our panels: %s -> %s' % (before, shown()))
+        check('dialog', prefs['min_width_percent'] == 42.0 and not prefs['polish_enabled'],
+              'and leaves the saved settings alone until the window is accepted')
+    finally:
+        for k, v in saved.items():
+            prefs[k] = v
     d.break_cycles()
 
 

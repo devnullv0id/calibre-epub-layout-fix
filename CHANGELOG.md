@@ -160,6 +160,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - *Fix layout (last settings)* did nothing, and said nothing, if none of the selected books had an
   EPUB. And if only some had none, no button but *Fix layout...* mentioned them. The summary and the
   report count the books that were skipped now.
+- *Restore defaults* in the window for converting one book left the pages *Polish* and *Layout fixes*
+  as they were. It resets them as well now, and like everything there it only counts with *OK*.
 - None of the plugin's windows opened with the calibre packages of Linux distributions.
 - The plugin claimed to work with calibre 5.0, but its windows need 6.7. Older versions refuse to
   install it now.

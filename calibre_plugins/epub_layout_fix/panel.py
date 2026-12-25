@@ -65,9 +65,8 @@ class _PluginWidget(Widget):
         return {}
 
     def restore_defaults(self, get_option=None):
-        for key in self.KEYS:
-            prefs[key] = prefs.defaults[key]
-        self.load()
+        """Show the defaults. Like any other change here, ``commit`` saves them."""
+        self.load(prefs.defaults)
 
     def apply_recommendations(self, recs):
         pass
@@ -76,12 +75,10 @@ class _PluginWidget(Widget):
         pass
 
     # -- to implement -------------------------------------------------------------------
-    KEYS = ()
-
     def build(self):
         raise NotImplementedError
 
-    def load(self):
+    def load(self, prefs=prefs):
         raise NotImplementedError
 
     def save(self):
@@ -95,10 +92,6 @@ class LayoutFixWidget(_PluginWidget):
     TITLE = _('Layout fixes')
     ICON = 'format-fill-color.png'
     HELP = _('Repair full-page images and covers so they fit the screen')
-
-    KEYS = ('fix_images', 'min_width_percent', 'fix_covers', 'dark_cover', 'cover_color',
-            'preserve_anchors', 'fix_captioned', 'fix_multi_image', 'target_epub_version',
-            'dry_run')
 
     def build(self):
         layout = QVBoxLayout(self)
@@ -209,7 +202,7 @@ class LayoutFixWidget(_PluginWidget):
         if c.isValid():
             self.cover_color.setText(c.name())
 
-    def load(self):
+    def load(self, prefs=prefs):
         self.fix_images.setChecked(bool(prefs['fix_images']))
         self.min_width.setValue(float(prefs['min_width_percent']))
         self.preserve_anchors.setChecked(bool(prefs['preserve_anchors']))
@@ -292,8 +285,6 @@ class PolishWidget(_PluginWidget):
     ICON = 'polish.png'
     HELP = _('Run calibre\'s polishing operations before the layout fixes')
 
-    KEYS = ('polish_enabled', 'polish_ops', 'beautify')
-
     def build(self):
         layout = QVBoxLayout(self)
 
@@ -352,7 +343,7 @@ class PolishWidget(_PluginWidget):
             if key in self.boxes:
                 self.boxes[key].setChecked(bool(value))
 
-    def load(self):
+    def load(self, prefs=prefs):
         self.enabled.setChecked(bool(prefs.get('polish_enabled', True)))
         stored = prefs.get('polish_ops', None)
         if not stored:
@@ -379,8 +370,6 @@ class AutomationWidget(_PluginWidget):
     TITLE = _('Automatic')
     ICON = 'sync.png'
     HELP = _('Convert and fix books as they are added to the library')
-
-    KEYS = ('auto_on_import', 'auto_convert_formats', 'auto_debounce_secs', 'auto_max_books')
 
     def build(self):
         layout = QVBoxLayout(self)
@@ -428,7 +417,7 @@ class AutomationWidget(_PluginWidget):
         self.enabled.toggled.connect(self.box.setEnabled)
         layout.addStretch(1)
 
-    def load(self):
+    def load(self, prefs=prefs):
         self.enabled.setChecked(bool(prefs.get('auto_on_import', False)))
         self.convert_formats.setChecked(bool(prefs.get('auto_convert_formats', True)))
         self.debounce.setValue(int(prefs.get('auto_debounce_secs', 3) or 3))
