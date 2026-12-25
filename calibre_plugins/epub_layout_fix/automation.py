@@ -46,6 +46,7 @@ class ImportWatcher(object):
         self.db = None
 
         self._pending = set()
+        self._waiting = set()                                  # new books without a file as yet
         self._suppressed = set()
         self._seen = set()
         self._asked_about = 0
@@ -82,6 +83,7 @@ class ImportWatcher(object):
         self.db = new_api
         # a different library has its own book ids, so nothing carried over is meaningful
         self._pending.clear()
+        self._waiting.clear()
         self._seen.clear()
         self._suppressed.clear()
 
@@ -114,25 +116,17 @@ class ImportWatcher(object):
                 return
             name = getattr(event_type, 'name', str(event_type))
             if name == 'book_created':
-                book_id = event_data[0]
+                self._to_gui(db, event_data[0])
             elif name == 'format_added':
-                book_id, fmt = event_data[0], event_data[1]
-                if (fmt or '').upper() != 'EPUB':
-                    return
+                self._to_gui(db, event_data[0], added=(event_data[1] or '').upper())
             elif name == 'formats_removed':
                 for book_id, fmts in event_data[0].items():
                     if 'ORIGINAL_EPUB' in fmts:
                         self._to_gui(db, book_id, restored=True)
-                return
-            else:
-                return
-            if book_id in self._suppressed or book_id in self._seen:
-                return
-            self._to_gui(db, book_id)
         except Exception:                                      # noqa: BLE001 - a listener that
             pass                                               # raises is dropped by calibre
 
-    def _book_touched(self, db, book_id, restored=False):
+    def _book_touched(self, db, book_id, added=None, restored=False):
         """GUI thread. Collect, and restart the settle timer."""
         if db is not self.db:                                  # from a library closed meanwhile
             return
@@ -144,6 +138,10 @@ class ImportWatcher(object):
             return
         if book_id in self._suppressed or book_id in self._seen:
             return
+        # a new book is run with whatever comes, but one from before only with a new EPUB
+        if added not in (None, 'EPUB') and book_id not in self._pending | self._waiting:
+            return
+        self._waiting.discard(book_id)
         self._pending.add(book_id)
         self._timer.start(auto_settings()['debounce'] * 1000)
 
@@ -171,6 +169,7 @@ class ImportWatcher(object):
             if not fmts:
                 # the record exists but no file has landed yet; the format_added event will
                 # bring us back here
+                self._waiting.add(book_id)
                 continue
             if 'ORIGINAL_EPUB' in fmts:
                 self._seen.add(book_id)                        # already repaired once

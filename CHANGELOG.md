@@ -135,6 +135,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With automatic fixing on, *Restore original* did not last: the plugin took the restored EPUB for a
   new one and repaired it again a few seconds later, unless it had seen the book since calibre was
   started. It leaves such a book alone now.
+- With automatic fixing on, a book whose file took longer than the waiting time to arrive was
+  forgotten if it was not an EPUB. That is easily the case with a large file, or if an import plugin
+  has to work on it first.
 
 ### Added
 

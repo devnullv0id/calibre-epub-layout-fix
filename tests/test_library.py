@@ -1143,10 +1143,10 @@ def check_import_watcher(db, make_epub, tmp):
     watcher = ImportWatcher(FakeAction())
     watcher.attach(db)
 
-    def pump(seconds):
+    def pump(seconds, until=lambda: False):
         """Spin the event loop - the listener thread and the debounce timer both need it."""
         deadline = time.time() + seconds
-        while time.time() < deadline:
+        while time.time() < deadline and not until():
             QApplication.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)
             time.sleep(0.02)
 
@@ -1184,6 +1184,35 @@ def check_import_watcher(db, make_epub, tmp):
         pump(2)
         check('auto', not calls and 'ORIGINAL_EPUB' not in db.formats(new_id),
               'Restore original is not undone (%r)' % calls)
+        calls[:] = []
+
+        # --- a file may take longer than the record ---
+        # calibre creates the record first, and only then lets import plugins work on the file
+        text = os.path.join(tmp, 'late.txt')
+        with open(text, 'w', encoding='utf-8') as f:
+            f.write('Just enough text to convert.')
+        late = db.create_book_entry(Metadata('Late', ['Someone']))
+        pump(2)
+        check('auto', not calls, 'a book without a file is not run (%r)' % calls)
+        db.add_format(late, 'TXT', text)
+        pump(5, until=lambda: calls)
+        check('auto', calls == [[late]], 'but it is once the file is there, an EPUB or not (%r)'
+              % calls)
+
+        # one more file on its way starts the wait again
+        late = db.create_book_entry(Metadata('Two Files', ['Someone']))
+        pump(0.3)
+        watcher._timer.stop()
+        db.add_format(late, 'TXT', text)
+        pump(5, until=watcher._timer.isActive)
+        check('auto', watcher._timer.isActive(), 'the wait starts again with every file')
+
+        calls[:] = []
+        watcher._seen.clear()
+        db.add_format(new_id, 'TXT', text)
+        pump(2)
+        check('auto', new_id not in sum(calls, []),
+              'another format for a book from before is no new book (%r)' % calls)
         calls[:] = []
 
         # --- the thread that brings the events never waits for this one ---
