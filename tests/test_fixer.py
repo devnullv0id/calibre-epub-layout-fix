@@ -347,11 +347,22 @@ def test_covers(workdir):
     check('guidecover', '<h1 class="toc-only">Cover</h1>' in t,
           'a heading nobody sees neither prevents that nor gets lost')
 
-    res, z = fixed(workdir, 'guidecover', [
-        ('front.xhtml', b'<h1 class="toc-only">Cover</h1>\n', b''),
-        ('front.xhtml', b'<img', b'<img width="200" height="300"')])
-    check('guidecover', '<svg' in page(z, 'front.xhtml'),
+    res, z = fixed(workdir, 'imgcover')
+    t = page(z, 'front.xhtml')
+    check('imgcover', '<svg' in t,
           'a cover is rebuilt however small the page shows it: %s' % res.summary())
+    css = re.sub(r'/\*.*?\*/', '', t.split('<style type="text/css">')[1].split('</style>')[0])
+    selectors = [s.strip() for s in re.findall(r'([^{}]+)\{', css) if '@page' not in s]
+    check('imgcover', len(selectors) == len(set(selectors)),
+          "no selector is there twice, an error to calibre's Check book: %s" % selectors)
+    z.close()
+    again = fixer.fix_epub(res.path)
+    check('imgcover', not again.changed and not again.error and not again.problems,
+          'a second run leaves it alone: %s' % (again.error or again.problems or again.details))
+    again = fixer.fix_epub(res.path, dict(fixer.DEFAULT_SETTINGS, cover_color='#123456'))
+    t = page(zipfile.ZipFile(res.path), 'front.xhtml')
+    check('imgcover', '#123456' in t and '#000000' not in t,
+          'another colour takes the place of the first: %s' % again.details)
 
     res, z = fixed(workdir, 'textcover')
     check('textcover', not res.changed and z.read('front.xhtml')

@@ -1226,11 +1226,11 @@ SVG_PAGE_TEMPLATE = """<?xml version='1.0' encoding='utf-8'?>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
     <style type="text/css">
       @page { margin: 0; padding: 0; }
-      html { margin: 0; padding: 0; height: 100%%;%(bg)s }
-      body { margin: 0; padding: 0; height: 100%%; text-align: center;%(bg)s }
+      html { margin: 0; padding: 0; height: 100%%; }
+      body { margin: 0; padding: 0; height: 100%%; text-align: center; }
       div.fullpage { margin: 0; padding: 0; height: %(block)s;
                      text-align: center; page-break-inside: avoid; }
-      svg { display: block; margin: 0 auto; padding: 0; height: 100%%;%(bg)s }
+      svg { display: block; margin: 0 auto; padding: 0; height: 100%%; }
       div.eplf-caption { margin: 0; padding: 0 5%%; height: %(caption_h)s;
                          text-align: center; overflow: hidden; }
     </style>
@@ -1252,7 +1252,7 @@ SVG_TITLE_ID = 'eplf-img-title'
 
 
 def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=True,
-                   caption=None, background=None, lang=None):
+                   caption=None, lang=None):
     """A self-contained image document.
 
     ``images`` is a list of ``{src, dims, alt}``. One of them fills the page; several are stacked
@@ -1265,7 +1265,6 @@ def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=
 
     Each image's ``alt`` becomes the SVG's accessible name; without it a rewritten page would
     lose its only accessible description.
-    ``background`` paints the letterbox bands, used for the cover.
     """
     anchors = ''
     body_attr = ''
@@ -1291,13 +1290,12 @@ def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=
             'src': _xml_escape(image['src']), 'a11y': a11y, 'svg_title': svg_title,
         })
 
-    bg = (' background-color: %s;' % background) if background else ''
     return SVG_PAGE_TEMPLATE % {
         'title': _xml_escape(title), 'body_id': body_attr,
         'lang': ' xml:lang="%s"' % _xml_escape(lang) if lang else '',
         'blocks': '\n'.join(blocks),
         'caption': ('\n<div class="eplf-caption">%s</div>' % caption) if caption else '',
-        'block': block_height, 'caption_h': '%d%%' % CAPTION_SHARE, 'bg': bg,
+        'block': block_height, 'caption_h': '%d%%' % CAPTION_SHARE,
     }
 
 
@@ -1357,15 +1355,18 @@ def cover_rules(color=None):
     ``svg { background-color: #000000 }`` - and saying nothing would leave those bands black with
     the setting switched off. The declaration is ``!important`` either way, so it also overrides a
     background the publisher chose deliberately.
+
+    It is ``body svg`` because the page usually has a rule for ``svg``, and calibre's *Check book*
+    calls it an error to have a selector twice.
     """
     bg = ' background-color: %s !important;' % (color or 'transparent')
     return ('\n            /* %s */\n'
             '            @page { margin: 0; padding: 0; }\n'
             '            html, body { margin: 0 !important; padding: 0 !important;\n'
             '                         height: 100%% !important;%s }\n'
-            '            svg { display: block; margin: 0 auto !important; padding: 0;\n'
-            '                  width: auto !important; max-width: 100%% !important;\n'
-            '                  height: 100%% !important;%s }\n'
+            '            body svg { display: block; margin: 0 auto !important; padding: 0;\n'
+            '                       width: auto !important; max-width: 100%% !important;\n'
+            '                       height: 100%% !important;%s }\n'
             '            /* %s */\n        '
             % (COVER_MARKER, bg, bg, COVER_END_MARKER))
 
@@ -1763,7 +1764,8 @@ def _fix_cover(zf, cover_name, names, settings, result, replacements):
     image, which is the stronger fix: the result carries no stylesheet links, so nothing from the
     book's own CSS can reach it. A cover that is already an SVG page object is patched in place
     instead - rewriting it would discard whatever the producer put there - and gets explicit
-    overrides for the rules that otherwise defeat it.
+    overrides for the rules that otherwise defeat it. A rebuilt one gets the same block, since the
+    next run finds an SVG page object there and would add it then.
 
     -> True when the page was rebuilt, so the caller can mark it ``properties="svg"``.
     """
@@ -1783,10 +1785,10 @@ def _fix_cover(zf, cover_name, names, settings, result, replacements):
         return False
     if info is not None and info['action'] == 'rewrite':
         w, h = info['dims']
-        replacements[cover_name] = build_svg_page(
-            info['title'], info['images'],
-            info.get('body_id'), info.get('anchor_ids') or (),
-            settings['preserve_anchors'], background=colour, lang=info['lang'])
+        page = build_svg_page(info['title'], info['images'],
+                              info.get('body_id'), info.get('anchor_ids') or (),
+                              settings['preserve_anchors'], lang=info['lang'])
+        replacements[cover_name] = set_cover_background(page, colour)[0]
         result.image_pages += 1
         result.cover_fixed = bool(colour)
         result.details.append('fix  %s (cover) [%dx%d] rebuilt as a full-page image'
