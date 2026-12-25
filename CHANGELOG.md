@@ -70,6 +70,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `'` in its name was enough, or something that was wrong with the book before: no `mimetype` entry,
   a link to an image it does not have, a page that is not well-formed. Only damage done by the run
   itself keeps a book from being saved now.
+- **A book the plugin gave up on was reported as if there had been nothing to do.** When a repaired
+  copy does not pass the check at the end, the book stays as it was, but neither the summary nor the
+  exit code of the command line said so. It is listed as failed now, with what was wrong, and its
+  repairs are no longer counted as done.
 
 ### Added
 

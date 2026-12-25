@@ -183,10 +183,12 @@ def process_book(path, settings, polish_ops=None, target_version='3',
 
         step(0.85, _('Repairing images and cover'))
         result = fixer.fix_epub(path, settings)
-        steps.append(('fix', not result.error and not result.problems,
-                      result.error or '; '.join(result.problems)))
+        error = result.error
+        if result.problems:
+            error = _('the repaired copy did not pass the check, so nothing was saved')
+        steps.append(('fix', not error, result.error or '; '.join(result.problems)))
         step(1.0, _('nothing saved') if prefix else _('Done'))
-        return as_dict(path, steps, result, result.error)
+        return as_dict(path, steps, result, error)
     except Exception:                                          # noqa: BLE001
         return as_dict(path, steps, None, traceback.format_exc())
 

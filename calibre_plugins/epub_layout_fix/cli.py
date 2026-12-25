@@ -616,6 +616,8 @@ def _emit(result, opts, out, n=None, total=None):
     if result.get('error'):
         out.write('%sFAIL  %s: %s\n'
                   % (tag, result['source'], result['error'].strip().splitlines()[-1]))
+        for problem in result.get('problems', ()):
+            out.write('        !! %s\n' % problem)
         return
     if opts.quiet:
         return
@@ -640,8 +642,6 @@ def _emit(result, opts, out, n=None, total=None):
             out.write('        %-7s %-14s %s%s\n'
                       % (entry.get('action', ''), entry.get('category', ''), entry.get('page', ''),
                          '  (%s)' % entry['reason'] if entry.get('reason') else ''))
-    for problem in result.get('problems', ()):
-        out.write('        !! %s\n' % problem)
 
 
 def report(results, opts, warnings, out):

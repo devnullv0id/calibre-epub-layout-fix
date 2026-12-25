@@ -404,6 +404,32 @@ def check_robustness(tmp):
     check('rough', ok, '--json still produces a parseable envelope: %s' % out.strip()[:120])
 
 
+def check_refused(tmp):
+    """A book whose repaired copy fails the check has failed; it is not one with nothing to do."""
+    print('\n=== a refused book ===')
+    from calibre_plugins.epub_layout_fix import fixer
+    book = os.path.join(tmp, 'books', 'refused.epub')
+    shutil.copy(os.path.join(tmp, 'books', 'epub2.epub'), book)
+    before = digest(book)
+
+    real = fixer.verify_epub
+    fixer.verify_epub = lambda *a: ['not well-formed XML: p1.xhtml']
+    try:
+        code, out = run([book])
+        json_code, json_out = run(['--json', book])
+    finally:
+        fixer.verify_epub = real
+
+    check('refused', code == 1, 'exit 1 (got %s)' % code)
+    check('refused', 'FAIL' in out and '1 failed' in out and 'nothing to do' not in out,
+          'it is listed and counted as a failure:\n%s' % out)
+    check('refused', '!! not well-formed XML: p1.xhtml' in out, 'with what was wrong with the copy')
+    data = json.loads(json_out[json_out.index('{'):])
+    check('refused', json_code == 1 and data['failed'] == 1 and data['books'][0]['error'],
+          '--json says the same: %r' % data['books'][0]['error'])
+    check('refused', digest(book) == before, 'the book is left as it was')
+
+
 def check_library(tmp):
     print('\n=== --library ===')
     from calibre.ebooks.metadata.book.base import Metadata
@@ -519,6 +545,7 @@ def main():
         check_output_dir(tmp)
         check_convert(tmp)
         check_robustness(tmp)
+        check_refused(tmp)
         check_library(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

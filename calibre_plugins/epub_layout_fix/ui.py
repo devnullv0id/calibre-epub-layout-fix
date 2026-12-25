@@ -378,10 +378,10 @@ class _BaseGui(InterfaceAction):
     def _report(self, results, silent=False, kind='fix'):
         changed = [r for r in results if r.get('changed') and not r.get('error')]
         failed = [r for r in results if r.get('error')]
-        images = sum(r.get('image_pages', 0) for r in results)
-        svgs = sum(r.get('svg_repaired', 0) for r in results)
-        covers = sum(1 for r in results if r.get('cover_fixed'))
-        dead = sum(r.get('dead_links', 0) for r in results)
+        images = sum(r.get('image_pages', 0) for r in changed)
+        svgs = sum(r.get('svg_repaired', 0) for r in changed)
+        covers = sum(1 for r in changed if r.get('cover_fixed'))
+        dead = sum(r.get('dead_links', 0) for r in changed)
 
         dry = [r for r in results if r.get('dry_run')]
         lines = []

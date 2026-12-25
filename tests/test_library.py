@@ -710,6 +710,45 @@ def check_flagging(legacy_db, tmp):
           "a search the user typed is left alone: %r" % gui.search.current_text)
 
 
+def check_refused_book(legacy_db, tmp):
+    """A book whose repaired copy fails the check has failed, and the summary has to say so."""
+    print('\n=== a refused book ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre_plugins.epub_layout_fix import fixer, jobs, ui
+
+    db = legacy_db.new_api
+    gui = FakeGui(legacy_db)
+    act = ui.FixLayoutQuickGui(gui, None)
+    act.gui = gui
+    book_id = db.add_books([(Metadata('Refused Book', ['X']),
+                             {'EPUB': make_broken_epub(os.path.join(tmp, 'ref.epub'))})],
+                           add_duplicates=True)[0][0]
+
+    specs, _missing = act._epub_jobs([book_id])
+    real_verify, real_info = fixer.verify_epub, ui.info_dialog
+    shown = []
+    fixer.verify_epub = lambda *a: ['not well-formed XML: p1.xhtml']
+    ui.info_dialog = lambda *a, **k: shown.append((a[2], k.get('det_msg') or ''))
+    try:
+        result = jobs.run_single(specs[0])
+        act._commit_results([result])
+        # silent, as after an import: a run with nothing to do only shows in the status bar
+        act._report([result], silent=True)
+    finally:
+        fixer.verify_epub, ui.info_dialog = real_verify, real_info
+
+    check('refused', shown and not gui.status_bar.messages,
+          'the summary is shown, not "nothing to do": %r' % gui.status_bar.messages)
+    text, details = shown[0] if shown else ('', '')
+    check('refused', 'Failed: 1' in text and 'Refused Book: ' in text,
+          'the book is listed as failed:\n%s' % text)
+    check('refused', 'Full-page images rewritten: 0' in text, 'its repairs do not count as done')
+    check('refused', '!! not well-formed XML: p1.xhtml' in details,
+          'the details say what was wrong with the copy: %r' % details)
+    check('refused', 'ORIGINAL_EPUB' not in {f.upper() for f in db.formats(book_id)},
+          'nothing was written to the library')
+
+
 def check_import_watcher(db, make_epub, tmp):
     """The automatic run must fire on a real import - and exactly once per book.
 
@@ -877,6 +916,9 @@ def main():
 
         # --- flagging books that need work ----------------------------------------------
         check_flagging(ldb, tmp)
+
+        # --- a book the plugin damaged and therefore left alone ------------------------
+        check_refused_book(ldb, tmp)
 
         # --- the automatic run on import -----------------------------------------------
         check_import_watcher(db, make_broken_epub, tmp)
