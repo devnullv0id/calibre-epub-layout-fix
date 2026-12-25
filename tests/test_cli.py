@@ -649,7 +649,7 @@ def _check_library(lib, books, root):
     shutil.copy(txt, m4b)
     audio = api.add_books([(Metadata('AudioOnly', ['Tester']), {'M4B': m4b})],
                           add_duplicates=True)[0][0]
-    api.backend.close()
+    api.close()
 
     missing = os.path.join(root, 'not-a-library')
     code, out = run(['--library', missing, '--all'])
@@ -694,7 +694,7 @@ def _check_library(lib, books, root):
               "the original is kept so calibre's Restore original works: %r" % fmts)
         check('library', not api.formats(empty), 'the book without an EPUB gained nothing')
     finally:
-        api.backend.close()
+        api.close()
 
     code, out = run(['--library', lib, '--all', '--report'])
     check('library', 'would fix' not in out, 'and a second report finds nothing left:\n%s' % out)
@@ -705,7 +705,7 @@ def _check_library(lib, books, root):
     api = open_library(lib).new_api
     pristine = {t: _sha(api.format_abspath(i, 'ORIGINAL_EPUB')) for t, i in ids.items()}
     settled = {t: _sha(api.format_abspath(i, 'EPUB')) for t, i in ids.items()}
-    api.backend.close()
+    api.close()
 
     for pass_no in (2, 3):
         run(['--library', lib, '--all', '-q'])
@@ -714,7 +714,7 @@ def _check_library(lib, books, root):
         now_orig = {t: _sha(api.format_abspath(i, 'ORIGINAL_EPUB')) for t, i in ids.items()}
         now_epub = {t: _sha(api.format_abspath(i, 'EPUB')) for t, i in ids.items()}
     finally:
-        api.backend.close()
+        api.close()
     check('library', now_orig == pristine,
           'two further passes leave ORIGINAL_EPUB pristine: %r'
           % {t: 'kept' if now_orig[t] == pristine[t] else 'REPLACED' for t in pristine})
@@ -734,7 +734,7 @@ def _check_from_format(lib, books, root):
     api = open_library(lib).new_api
     book = api.add_books([(Metadata('Several', ['Tester']),
                            {'EPUB': anchors, 'MOBI': mobi, 'TXT': txt})], add_duplicates=True)[0][0]
-    api.backend.close()
+    api.close()
 
     for fmt, wanted in (('AZW3', False), ('txt', True)):
         code, out = run(['--library', lib, '--ids', str(book), '--convert', '--from-format', fmt])
@@ -745,7 +745,7 @@ def _check_from_format(lib, books, root):
             with open(anchors, 'rb') as f:
                 kept = api.format(book, 'ORIGINAL_EPUB') == f.read()
         finally:
-            api.backend.close()
+            api.close()
         check('library', code == 0 and converted == wanted and kept,
               '--from-format %s %s: %s' % (fmt, 'converts the book' if wanted else
                                            'leaves a book without one to the repair',
