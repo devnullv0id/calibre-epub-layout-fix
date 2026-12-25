@@ -127,7 +127,7 @@ class _BaseGui(InterfaceAction):
         from calibre_plugins.epub_layout_fix.jobs import run_single
 
         worker = worker or run_single
-        batch = {'total': len(jobs), 'results': [], 'done': 0, 'silent': silent,
+        batch = {'total': len(jobs), 'results': [], 'done': 0, 'cancelled': 0, 'silent': silent,
                  'kind': kind, 'description': description}
         total = len(jobs)
         for i, spec in enumerate(jobs, 1):
@@ -140,11 +140,15 @@ class _BaseGui(InterfaceAction):
                     % {'verb': verb, 'i': i, 'n': total, 't': title})
             job = ThreadedJob('epub_layout_fix', desc, worker, (spec,), {},
                               Dispatcher(partial(self._one_finished, batch)))
+            # calibre never calls back for a job that is cancelled while it waits, only this
+            job.done2 = Dispatcher(partial(self._one_cancelled, batch))
             self.gui.job_manager.run_threaded_job(job)
         self.gui.status_bar.show_message(description, 3000)
 
     def _one_finished(self, batch, job):
         """Called per book. Commits that book, and reports once the batch is complete."""
+        if job.killed:
+            return                                             # _one_cancelled has counted it
         if job.failed:
             batch['results'].append({
                 'book_id': None, 'name': job.description, 'title': job.description,
@@ -161,13 +165,26 @@ class _BaseGui(InterfaceAction):
                 batch['results'].append(result)
                 if result.get('dry_run'):
                     self._mark_dry(job)
+        self._count(batch)
 
+    def _one_cancelled(self, batch, job):
+        """Called for every job as soon as it is over. Counts the ones the user cancelled.
+
+        A job that was running when it was cancelled may take a while to stop. Nothing it does
+        after that counts, so the batch does not wait for it.
+        """
+        if job.killed:
+            batch['cancelled'] += 1
+            self._count(batch)
+
+    def _count(self, batch):
+        """One more job is over. Reports if it was the last, unless all of them were cancelled."""
         # Count completions, not results: a job that returns nothing still finished, and counting
         # results would leave the batch permanently one short and never report.
         batch['done'] += 1
-        if batch['done'] >= batch['total']:
+        if batch['done'] >= batch['total'] and batch['cancelled'] < batch['total']:
             self._report(batch['results'], silent=batch.get('silent', False),
-                         kind=batch.get('kind', 'fix'))
+                         kind=batch.get('kind', 'fix'), cancelled=batch['cancelled'])
 
     #: the text the flagged books are marked with, so they can be found with marked:needs-fix
     MARK_LABEL = 'needs-fix'
@@ -375,7 +392,7 @@ class _BaseGui(InterfaceAction):
         except Exception:                                      # noqa: BLE001 - cosmetic only
             pass
 
-    def _report(self, results, silent=False, kind='fix'):
+    def _report(self, results, silent=False, kind='fix', cancelled=0):
         changed = [r for r in results if r.get('changed') and not r.get('error')]
         failed = [r for r in results if r.get('error')]
         images = sum(r.get('image_pages', 0) for r in changed)
@@ -397,6 +414,9 @@ class _BaseGui(InterfaceAction):
             _('Covers given dark letterbox bands: %d') % covers,
             _('Dead references removed: %d') % dead,
         ]
+        if cancelled:
+            lines.append('')
+            lines.append(_('Cancelled: %d') % cancelled)
         if failed:
             lines.append('')
             lines.append(_('Failed: %d') % len(failed))
@@ -735,9 +755,9 @@ class ReportGui(_BaseGui):
         self._start(jobs, _('Examining %d book(s)') % len(jobs),
                     worker=run_report_worker(), kind='report')
 
-    def _report(self, results, silent=False, kind='fix'):
+    def _report(self, results, silent=False, kind='fix', cancelled=0):
         if kind != 'report':
-            return _BaseGui._report(self, results, silent=silent, kind=kind)
+            return _BaseGui._report(self, results, silent=silent, kind=kind, cancelled=cancelled)
         need = [r['book_id'] for r in results
                 if r.get('book_id') is not None and r.get('changed') and not r.get('error')]
         self._flag_books(need)

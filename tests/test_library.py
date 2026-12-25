@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 
@@ -795,6 +796,82 @@ def check_failed_stage(legacy_db, tmp):
           'and does so when there was nothing to repair:\n%s' % text)
 
 
+def check_cancelling(legacy_db, tmp):
+    """Cancelling a book in calibre's job list costs that book, not the summary of the others.
+
+    This runs through calibre's own job manager, since the question is what it calls and when.
+    """
+    print('\n=== cancelling a job ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.gui2.jobs import JobManager
+    from calibre_plugins.epub_layout_fix import jobs, ui
+    try:
+        from qt.core import QApplication
+    except ImportError:
+        from PyQt5.Qt import QApplication
+
+    db = legacy_db.new_api
+    src = make_broken_epub(os.path.join(tmp, 'cancel.epub'))
+
+    def cancel(*which):
+        """Three books, some of them cancelled while the first is running.
+
+        -> ``(summaries, repaired)``: every summary that was shown, and which books were saved.
+        """
+        ids = [db.add_books([(Metadata('Cancel %d' % i, ['X']), {'EPUB': src})],
+                            add_duplicates=True)[0][0] for i in range(3)]
+        gui = FakeGui(legacy_db)
+        gui.job_manager = manager = JobManager()
+        act = ui.FixLayoutQuickGui(gui, None)
+        act.gui = gui
+        cancelled = threading.Event()
+
+        def worker(spec, **kw):
+            cancelled.wait(30)
+            return jobs.run_single(spec, **kw)
+
+        def wait_for(ready, seconds):
+            deadline = time.time() + seconds
+            while not ready() and time.time() < deadline:
+                QApplication.processEvents()
+                time.sleep(0.02)
+
+        shown, real = [], ui.info_dialog
+        ui.info_dialog = lambda *a, **k: shown.append(a[2])
+        try:
+            act._start(act._epub_jobs(ids)[0], 'Cancelling', worker=worker)
+            wait_for(lambda: len(manager.jobs) == 3 and any(j.start_time for j in manager.jobs), 10)
+            queued = sorted(manager.jobs, key=lambda j: j.id)
+            for i in which:
+                manager.kill_job(queued[i], None)
+            cancelled.set()
+            wait_for(lambda: shown, 10)
+            wait_for(lambda: False, 2)                         # for one that comes too much
+        finally:
+            ui.info_dialog = real
+            manager.timer.stop()
+            manager.threaded_server.close()
+            manager.server.close()
+        return shown, ['ORIGINAL_EPUB' in (db.formats(i) or ()) for i in ids]
+
+    shown, repaired = cancel(2)
+    check('cancel', len(shown) == 1 and 'Books processed: 2' in shown[0],
+          'a job cancelled while it waits does not hold the summary back:\n%s' % '\n'.join(shown))
+    check('cancel', shown and 'Cancelled: 1' in shown[0], 'which says that one was cancelled')
+    check('cancel', repaired == [True, True, False], 'the others are repaired: %s' % repaired)
+
+    shown, repaired = cancel(0)
+    check('cancel', len(shown) == 1 and 'Books processed: 2' in shown[0]
+          and 'Cancelled: 1' in shown[0] and 'Failed' not in shown[0],
+          'one cancelled while it runs is not a failed one, and counted once:\n%s'
+          % '\n'.join(shown))
+    check('cancel', repaired == [False, True, True], 'it is not saved: %s' % repaired)
+
+    shown, repaired = cancel(0, 1, 2)
+    check('cancel', not shown and not any(repaired),
+          'with every job cancelled there is nothing to sum up: %s' % shown)
+
+
 def check_import_watcher(db, make_epub, tmp):
     """The automatic run must fire on a real import - and exactly once per book.
 
@@ -968,6 +1045,9 @@ def main():
 
         # --- a stage that fails on a book that is repaired regardless ------------------
         check_failed_stage(ldb, tmp)
+
+        # --- cancelling jobs of a batch ------------------------------------------------
+        check_cancelling(ldb, tmp)
 
         # --- the automatic run on import -----------------------------------------------
         check_import_watcher(db, make_broken_epub, tmp)

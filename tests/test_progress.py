@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAILURES = []
@@ -92,6 +93,32 @@ def main():
               'and the last one says nothing was kept: %r' % msgs3[-1])
         check('dry', not any(m == 'Done' for m in msgs3),
               'never the same "Done" a real run ends on')
+
+        # Cancelling a running job only sets a flag. Whether the work stops is up to the worker.
+        def cancelled_while(stage, job):
+            abort = threading.Event()
+
+            class CancellingQueue(FakeQueue):
+                def put(self, item):
+                    FakeQueue.put(self, item)
+                    if stage in item[1]:
+                        abort.set()
+
+            queue = CancellingQueue()
+            result = jobs.run_single(dict(job, settings=current_settings(), target_version='3'),
+                                     notifications=queue, abort=abort)
+            return result, [m for _f, m in queue.items]
+
+        book4 = os.path.join(tmp, 'cancelled.epub')
+        shutil.copy(src, book4)
+        res4, msgs4 = cancelled_while('Polishing', {'path': book4,
+                                                    'polish_ops': {'upgrade_book': True}})
+        check('cancel', res4['error'] == 'cancelled' and msgs4[-1] == 'Polishing',
+              'no stage starts after the one it was cancelled in: %s, %s' % (res4['error'], msgs4))
+        out4 = os.path.join(tmp, 'cancelled-out.epub')
+        res4, msgs4 = cancelled_while('Converting', {'path': out4, 'convert_from': src})
+        check('cancel', res4['error'] == 'cancelled' and not os.path.exists(out4),
+              'a conversion is not even finished: %s, %s' % (res4['error'], msgs4))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

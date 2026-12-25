@@ -30,6 +30,16 @@ def pick_source(fmts, preferred=None):
     return next(iter(fmts)) if fmts else None
 
 
+class Cancelled(Exception):
+    """The user cancelled the job."""
+
+
+def _stop_if_cancelled(abort):
+    """To cancel a running job, calibre sets ``abort`` and leaves it to the worker to stop."""
+    if abort is not None and abort.is_set():
+        raise Cancelled
+
+
 def upgrade_to_epub3(path, log=None):
     """Run calibre's own "Upgrade book internals" on a file in place.
 
@@ -108,8 +118,11 @@ def beautify_book(path, log=None):
     return True, 'pretty-printed'
 
 
-def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_version='3'):
+def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_version='3',
+                    abort=None):
     """Convert any calibre-readable format to EPUB, in process.
+
+    By far the longest stage, so it can be cancelled whenever calibre reports how far it is.
 
     Two options are forced regardless of what the conversion window says:
 
@@ -126,13 +139,16 @@ def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_
         return False, 'conversion unavailable: %s' % e
 
     try:
-        plumber = Plumber(src_path, dest_path, log or Log())
+        plumber = Plumber(src_path, dest_path, log or Log(),
+                          report_progress=lambda *args: _stop_if_cancelled(abort))
         recs = list(recommendations or [])
         recs.append(('preserve_cover_aspect_ratio', True, OptionRecommendation.HIGH))
         if target_version in ('2', '3'):
             recs.append(('epub_version', target_version, OptionRecommendation.HIGH))
         plumber.merge_ui_recommendations(recs)
         plumber.run()
+    except Cancelled:
+        raise
     except Exception as e:                                     # noqa: BLE001
         return False, '%s: %s' % (type(e).__name__, e)
     return True, ''
@@ -140,15 +156,17 @@ def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_
 
 def process_book(path, settings, polish_ops=None, target_version='3',
                  convert_from=None, recommendations=None, log=None, progress=None,
-                 beautify=False, prefix=''):
+                 beautify=False, prefix='', abort=None):
     """The whole pipeline for one file: convert -> polish -> upgrade -> beautify -> fix.
 
     ``progress(fraction, message)`` is called as each stage starts, so the job list shows what
-    is actually happening rather than a single "Starting ..." for the whole run.
+    is actually happening rather than a single "Starting ..." for the whole run. That is also
+    where the run ends once ``abort`` is set.
 
     Returns a plain dict so it crosses the job boundary cleanly.
     """
     def step(frac, msg):
+        _stop_if_cancelled(abort)
         # the prefix is what stops a dry run's job status reading exactly like a real one
         if progress is not None:
             progress(frac, (prefix + msg) if prefix else msg)
@@ -157,7 +175,8 @@ def process_book(path, settings, polish_ops=None, target_version='3',
     try:
         if convert_from:
             step(0.05, _('Converting to EPUB'))
-            ok, msg = convert_to_epub(convert_from, path, recommendations, log, target_version)
+            ok, msg = convert_to_epub(convert_from, path, recommendations, log, target_version,
+                                      abort)
             steps.append(('convert', ok, msg))
             if not ok:
                 return as_dict(path, steps, None, 'conversion failed: %s' % msg)
@@ -189,6 +208,8 @@ def process_book(path, settings, polish_ops=None, target_version='3',
         steps.append(('fix', not error, result.error or '; '.join(result.problems)))
         step(1.0, _('nothing saved') if prefix else _('Done'))
         return as_dict(path, steps, result, error)
+    except Cancelled:
+        return as_dict(path, steps, None, 'cancelled')
     except Exception:                                          # noqa: BLE001
         return as_dict(path, steps, None, traceback.format_exc())
 
@@ -282,8 +303,6 @@ def run_single(job, notifications=None, abort=None, log=None):
     prefix = _('Dry run: ') if job.get('dry_run') else ''
 
     _notify(notifications, 0.01, prefix + _('Starting'))
-    if abort is not None and abort.is_set():
-        return as_dict(job['path'], [], None, 'cancelled')
 
     def progress(frac, msg):
         _notify(notifications, frac, msg)
@@ -292,7 +311,7 @@ def run_single(job, notifications=None, abort=None, log=None):
         job['path'], job['settings'], job.get('polish_ops'),
         job.get('target_version', '3'), job.get('convert_from'),
         job.get('recommendations'), log, progress=progress,
-        beautify=job.get('beautify', False), prefix=prefix)
+        beautify=job.get('beautify', False), prefix=prefix, abort=abort)
 
     res['book_id'] = job.get('book_id')
     res['title'] = title
