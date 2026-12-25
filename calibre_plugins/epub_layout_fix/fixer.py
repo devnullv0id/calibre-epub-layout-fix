@@ -738,6 +738,8 @@ def classify_page(zf, entry, names, min_width_percent, allow_captioned=False, al
     if svgs:
         needy = []
         for sv in svgs:
+            if sv.find('.//' + SVG + 'image') is None:
+                continue  # drawn, not a picture: a rule is meant to be stretched
             par = sv.get('preserveAspectRatio')
             vb = sv.get('viewBox')
             if vb and par and par.strip().lower() != 'none':
@@ -918,15 +920,23 @@ def repair_stretched_svg(text):
     """``preserveAspectRatio="none"`` -> ``"xMidYMid meet"``, leaving the rest of the page alone.
 
     Only elements carrying a ``viewBox`` are touched; without one there is nothing for ``meet``
-    to fit against.
+    to fit against. An SVG without an ``<image>`` is left alone too: it is a rule or an ornament,
+    and stretching those to the width of the column is what ``none`` is for.
     """
-    def sub(m):
-        tag = m.group(0)
-        if not re.search(r'viewBox\s*=\s*["\']', tag, re.I):
-            return tag
-        return re.sub(r'preserveAspectRatio\s*=\s*(["\'])\s*none\s*\1',
-                      'preserveAspectRatio="xMidYMid meet"', tag, flags=re.I)
-    out = re.sub(r'<svg\b[^>]*>', sub, text)
+    elements = find_elements(text)
+    images = [el.start for el in elements if el.tag == 'image']
+    out, pos = [], 0
+    for el in elements:
+        if (el.tag != 'svg' or 'viewbox' not in el.attributes
+                or not any(el.start < start < el.end for start in images)):
+            continue
+        out.append(text[pos:el.start])
+        out.append(re.sub(r'preserveAspectRatio\s*=\s*(["\'])\s*none\s*\1',
+                          'preserveAspectRatio="xMidYMid meet"', text[el.start:el.inner],
+                          flags=re.I))
+        pos = el.inner
+    out.append(text[pos:])
+    out = ''.join(out)
     return out, out != text
 
 

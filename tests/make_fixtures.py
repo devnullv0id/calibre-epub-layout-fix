@@ -376,6 +376,28 @@ build("svgquotes.epub", {
                                ("img", "map.png", "image/png")], ["p1"]),
 })
 
+# ---- 16. SVG that is drawn rather than a picture ----
+# A rule across the column is stretched on purpose: "none" is what makes a two-unit line as wide as
+# the page. The second page holds a real picture, behind a prefix and a group.
+rule = ('<p>Before.</p>\n<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="2" '
+        'viewBox="0 0 100 2" preserveAspectRatio="none"><line x1="0" y1="1" x2="100" y2="1" '
+        'stroke="black"/></svg>\n<p>After.</p>')
+build("ornament.epub", {
+    "style.css": CSS,
+    "map.png": png(1200, 1800),
+    "p1.xhtml": page(rule),
+    "p2.xhtml": page(rule.replace(' viewBox="0 0 100 2" preserveAspectRatio="none"', '')),
+    "p3.xhtml": page('<svg:svg xmlns:svg="http://www.w3.org/2000/svg" '
+                     'xmlns:xlink="http://www.w3.org/1999/xlink" width="100%" height="100%" '
+                     'viewBox="0 0 1200 1800" preserveAspectRatio="none"><svg:g><svg:image '
+                     'width="1200" height="1800" xlink:href="map.png"/></svg:g></svg:svg>'),
+    "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml", "svg"),
+                               ("p2", "p2.xhtml", "application/xhtml+xml", "svg"),
+                               ("p3", "p3.xhtml", "application/xhtml+xml", "svg"),
+                               ("css", "style.css", "text/css"),
+                               ("img", "map.png", "image/png")], ["p1", "p2", "p3"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

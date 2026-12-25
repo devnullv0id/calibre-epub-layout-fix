@@ -200,6 +200,12 @@ def fixed(workdir, name, **overrides):
     return res, zipfile.ZipFile(work)
 
 
+def original(workdir, name, entry):
+    """One file of a fixture as it was built, for comparing against."""
+    with zipfile.ZipFile(os.path.join(workdir, 'fixtures-src', name + '.epub')) as z:
+        return z.read(entry)
+
+
 def test_links(workdir):
     print('\n=== links ===')
     _res, z = fixed(workdir, 'linknames')
@@ -264,6 +270,15 @@ def test_svg(workdir):
           'single quotes do not hide a stretched SVG: %s' % sv.get('preserveAspectRatio'))
     check('svgquotes', res.changed and res.svg_repaired == 1,
           'the report says what happened: %s' % res.summary())
+
+    res, z = fixed(workdir, 'ornament')
+    for name, what in (('p1.xhtml', 'a line stretched across the column'),
+                       ('p2.xhtml', 'a line without a viewBox')):
+        check('ornament', z.read(name) == original(workdir, 'ornament', name),
+              '%s is left as it is' % what)
+    check('ornament', 'xMidYMid meet' in page(z, 'p3.xhtml'), 'a stretched picture is repaired')
+    check('ornament', res.svg_repaired == 1 and not res.notable_skips,
+          'only the picture is reported: %s' % res.ledger)
 
 
 # ----------------------------------------------------------------------------------

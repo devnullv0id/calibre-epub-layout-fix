@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a navigation document. The list goes with its last entry now.
 - A stretched SVG page with `preserveAspectRatio='none'` in single quotes was listed as repaired in
   the report but left as it was.
+- Decorative SVG in text pages, such as a line drawn across the column, shrank to its original
+  proportions, or was reported as an SVG that could not be repaired. Only an SVG holding a picture
+  is examined now.
 - Working links were removed as dead when the file name contained `&`, which a link has to spell
   `&amp;`, or when link and file name differed only in case or in how an accent is composed. Links
   are now decoded before the file is looked up, and such a difference no longer counts as missing.
