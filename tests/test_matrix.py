@@ -19,12 +19,14 @@ Books are taken from the command line, or from EPLF_BOOKS (a directory), and are
 before being touched.
 """
 
+import html
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import zipfile
 from xml.etree import ElementTree as ET
 
@@ -60,12 +62,18 @@ def note(msg):
 # invariants
 # ----------------------------------------------------------------------------------
 
+def same_name(name):
+    """Two names a reader may take for the same file come out equal: case and accent form aside."""
+    return unicodedata.normalize('NFC', name).casefold()
+
+
 def unresolved_refs(path):
     """Every href/src/xlink:href in the book that points at a file which is not there."""
     bad = []
     with zipfile.ZipFile(path) as z:
-        names = {i.filename for i in z.infolist()}
-        for n in sorted(names):
+        entries = [i.filename for i in z.infolist()]
+        names = {same_name(n) for n in entries}
+        for n in sorted(entries):
             if not n.lower().endswith(('.xhtml', '.html', '.htm', '.opf', '.ncx')):
                 continue
             t = z.read(n).decode('utf-8', 'replace')
@@ -75,8 +83,8 @@ def unresolved_refs(path):
             for val in refs:
                 if val.startswith('#') or re.match(r'^[a-z][a-z0-9+.-]*:', val, re.I):
                     continue
-                tgt = fixer.resolve_path(n, val.split('#')[0])
-                if tgt and tgt not in names:
+                tgt = fixer.resolve_path(n, html.unescape(val))
+                if tgt and same_name(tgt) not in names:
                     bad.append('%s -> %s' % (n, val))
     return bad
 
@@ -97,7 +105,7 @@ def dangling_fragments(path):
         text = {}
         for n in textish:
             text[n] = z.read(n).decode('utf-8', 'replace')
-        ids = {n: set(re.findall(r'\bid\s*=\s*"([^"]+)"', t))
+        ids = {same_name(n): set(re.findall(r'\bid\s*=\s*"([^"]+)"', t))
                   | set(re.findall(r'<a\b[^>]*\bname\s*=\s*"([^"]+)"', t, re.I))
                for n, t in text.items()}
         for n, t in text.items():
@@ -110,7 +118,8 @@ def dangling_fragments(path):
                 target, frag = val.split('#', 1)
                 if not frag:
                     continue
-                entry = fixer.resolve_path(n, target) if target else n
+                entry = fixer.resolve_path(n, html.unescape(target)) if target else n
+                entry = same_name(entry or '')
                 # a missing *file* is unresolved_refs' business, not ours
                 if entry in ids and frag not in ids[entry]:
                     out.add('%s -> %s' % (n, val))

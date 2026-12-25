@@ -184,6 +184,34 @@ def test_fixtures(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def fixed(workdir, name, **overrides):
+    """One fixture, freshly copied and fixed. -> ``(result, zip)``"""
+    src = os.path.join(workdir, 'fixtures-src')
+    if not os.path.isdir(src):
+        subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
+                       check=True, capture_output=True, cwd=HERE)
+        shutil.move(os.path.join(HERE, 'fixtures'), src)
+    work = os.path.join(workdir, 'one-%d.epub' % CHECKS[0])
+    shutil.copy(os.path.join(src, name + '.epub'), work)
+    res = fixer.fix_epub(work, dict(fixer.DEFAULT_SETTINGS, **overrides))
+    check(name, not res.error and not res.problems,
+          'fixed without a problem: %s' % (res.error or res.problems or 'ok'))
+    return res, zipfile.ZipFile(work)
+
+
+def test_links(workdir):
+    print('\n=== links ===')
+    _res, z = fixed(workdir, 'linknames')
+    t = page(z, 'p1.xhtml')
+    check('linknames', '<a href="Q&amp;A.xhtml">' in t, 'a file name with & is found')
+    check('linknames', '<a href="Chapter2.xhtml#s1">' in t, 'a name in other case is not dead')
+    check('linknames', '<a href="U\u0308bersicht.xhtml">' in t,
+          'an umlaut composed another way is not dead')
+    check('linknames', 'gone.xhtml' not in t and 'the rest' in t,
+          'the link that goes nowhere is removed, its text stays')
+
+
+# ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
     'image_pages': 56,
@@ -266,6 +294,7 @@ def main():
     workdir = tempfile.mkdtemp(prefix='eplf-tests-')
     try:
         test_fixtures(workdir)
+        test_links(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:

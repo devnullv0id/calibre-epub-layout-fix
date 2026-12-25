@@ -308,6 +308,26 @@ build("dangling.epub", {
                                ("i1", "a.png", "image/png")], ["p1"]),
 })
 
+# ---- 12. links to files whose names are spelled another way ----
+# "&" has to be written "&amp;" in a link, so the raw text never equals the file name. The other
+# two differ in case and in how the umlaut is composed, which many readers open regardless. Only
+# the last one really goes nowhere.
+build("linknames.epub", {
+    "style.css": CSS,
+    "p1.xhtml": page('<p>See <a href="Q&amp;A.xhtml">the questions</a>, '
+                     '<a href="Chapter2.xhtml#s1">chapter two</a>, '
+                     '<a href="U\u0308bersicht.xhtml">the overview</a> '
+                     'and <a href="gone.xhtml">the rest</a>.</p>'),
+    "Q&A.xhtml": page('<p>Questions</p>'),
+    "chapter2.xhtml": page('<p id="s1">Chapter two</p>'),
+    "\u00dcbersicht.xhtml": page('<p>Overview</p>'),
+    "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("p2", "Q&amp;A.xhtml", "application/xhtml+xml"),
+                               ("p3", "chapter2.xhtml", "application/xhtml+xml"),
+                               ("p4", "\u00dcbersicht.xhtml", "application/xhtml+xml"),
+                               ("css", "style.css", "text/css")], ["p1", "p2", "p3", "p4"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

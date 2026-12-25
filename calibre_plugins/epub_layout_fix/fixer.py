@@ -23,11 +23,13 @@ image is actually displayed. This is what makes the engine work across books fro
 from __future__ import annotations
 
 import copy
+import html
 import io
 import os
 import posixpath
 import re
 import struct
+import unicodedata
 import zipfile
 from urllib.parse import unquote
 from xml.etree import ElementTree as ET
@@ -337,6 +339,25 @@ def resolve_path(base_entry, relative):
         return rel.lstrip('/')
     base = posixpath.dirname(base_entry)
     return posixpath.normpath(posixpath.join(base, rel)).replace('\\', '/')
+
+
+def _same_name(name):
+    """A file name with everything taken out that a reader may overlook: case, and whether an
+    accent is part of its letter or a character of its own."""
+    return unicodedata.normalize('NFC', name).casefold()
+
+
+def is_missing(base_entry, href, names):
+    """Whether a link in ``base_entry`` points at a file the book does not contain.
+
+    ``href`` is the attribute as it stands in the page, so ``&amp;`` still has to be read as ``&``.
+    A file whose name only differs in case or Unicode form counts as present: many readers open
+    it, and a link that may work is not ours to remove.
+    """
+    target = resolve_path(base_entry, html.unescape(href))
+    if not target or target in names:
+        return False
+    return _same_name(target) not in {_same_name(n) for n in names}
 
 
 def _text(zf, name):
@@ -1166,17 +1187,14 @@ def repair_nav_links(text, entry, names):
     """
     dropped = []
 
-    def target_missing(href):
-        tgt = resolve_path(entry, href.split('#')[0])
-        return bool(tgt) and tgt not in names
-
     def external(href):
         return href.startswith('#') or bool(re.match(r'^[a-z][a-z0-9+.-]*:', href, re.I))
 
     # ---- dead <link> elements ----
     def drop_link(m):
         href = re.search(r'href\s*=\s*"([^"]*)"', m.group(0))
-        if not href or external(href.group(1)) or not target_missing(href.group(1)):
+        if (not href or external(href.group(1))
+                or not is_missing(entry, href.group(1), names)):
             return m.group(0)
         dropped.append(href.group(1))
         return ''
@@ -1187,7 +1205,7 @@ def repair_nav_links(text, entry, names):
     out, pos, changed = [], 0, bool(dropped)
     for m in re.finditer(r'<a\b[^>]*?href\s*=\s*"([^"]+)"[^>]*>', text, re.I):
         href = m.group(1)
-        if external(href) or not target_missing(href):
+        if external(href) or not is_missing(entry, href, names):
             continue
 
         close = text.find('</a>', m.end())
