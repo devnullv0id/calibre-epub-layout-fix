@@ -53,10 +53,10 @@ def links(path):
     found = []
     for name, root in trees.items():
         for el in root.iter():
-            tag = el.tag.rpartition('}')[2]
-            if tag not in ('a', 'content'):
+            href = el.get('href') or el.get('src')
+            if el.tag.rpartition('}')[2] not in ('a', 'content') or not href:
                 continue
-            target, _hash, place = unquote(el.get('href') or el.get('src')).partition('#')
+            target, _hash, place = unquote(href).partition('#')
             page = trees.get(posixpath.normpath(posixpath.join(posixpath.dirname(name), target))
                              if target else name)
             if page is not None and place:
@@ -96,6 +96,74 @@ def faults(tmp):
                                    ('jpg', 'b.jpg', 'image/png')], ['p1', 'jpg']).replace(
             '</metadata>', '  <meta content="img" name="cover"/>\n  </metadata>')})
     return shutil.move(built, os.path.join(tmp, 'faults.epub'))
+
+
+def dead_links(tmp):
+    """A book with links to files and places that it does not have, in all files that hold links."""
+    from make_fixtures import CSS, build, epub_page, opf, page
+
+    def point(label, src, inside=''):
+        return ('<navPoint id="%s" playOrder="0"><navLabel><text>%s</text></navLabel>'
+                '<content src="%s"/>%s</navPoint>' % (label.lower(), label, src, inside))
+    ncx = ('<?xml version="1.0" encoding="utf-8"?>\n'
+           '<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>\n'
+           + point('Cover', 'gone.xhtml') + point('One', 'p1.xhtml#gone')
+           + point('Part', 'gone.xhtml', point('Two', 'p2.xhtml#two') + point('None', 'gone.xhtml'))
+           + '\n</navMap><pageList><navLabel><text>Pages</text></navLabel>'
+           '<pageTarget id="i" value="1" playOrder="0" type="normal"><navLabel><text>1</text>'
+           '</navLabel><content src="gone.xhtml#i"/></pageTarget></pageList></ncx>\n')
+    built = build('deadlinks.epub', {
+        'style.css': CSS,
+        'toc.ncx': ncx,
+        'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
+                               '  <li><a href="p1.xhtml#gone">One</a></li>\n'
+                               '  <li><a href="p2.xhtml#two">Two</a></li>\n</ol></nav>'),
+        'p1.xhtml': page('<p>To <a href="p2.xhtml#gone">chapter two</a>, or <a href="#gone">down'
+                         '</a>. <img src="gone.png" alt=""/>A map.</p>\n'
+                         '<p>See <a href="p2.xhtml#t%77o">below</a>.</p>\n'
+                         '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><image '
+                         'xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="gone.jpg" '
+                         'width="9" height="9"/></svg>'),
+        'p2.xhtml': page('<p>Chapter two.</p>\n<p id="two">The end.</p>'),
+        'content.opf': opf('3.0', [('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
+                                   ('p1', 'p1.xhtml', 'application/xhtml+xml'),
+                                   ('p2', 'p2.xhtml', 'application/xhtml+xml'),
+                                   ('css', 'style.css', 'text/css'),
+                                   ('ncx', 'toc.ncx', 'application/x-dtbncx+xml')],
+                           ['p1', 'p2']).replace('<spine>', '<spine toc="ncx">').replace(
+            '</package>', '  <guide><reference type="toc" href="gone.xhtml" title="Contents"/>'
+            '<reference type="text" href="p2.xhtml#gone" title="Start"/></guide>\n</package>')})
+    return shutil.move(built, os.path.join(tmp, 'deadlinks.epub'))
+
+
+def check_dead_links(tmp):
+    print('\n=== links to what is not there ===')
+    book = dead_links(tmp)
+    before = findings(book)
+    check('before', before == {'DanglingLink': 7, 'BadDestinationFragment': 6},
+          'links to files and to places that do not exist: %s' % dict(before))
+    res = process(book)
+    after = findings(book)
+    check('links', not after and not res['error'] and not res['left'],
+          'none is left: %s, %s' % (dict(after), res['error'] or res['steps']))
+
+    one, two = 'p To chapter two, or down. A map. See below.', 'p Chapter two. The end.'
+    check('links', links(book) == sorted([
+        ('One', one), ('Two', 'The end.'), ('chapter two', two), ('below', 'The end.'),
+        ('', one), ('', 'The end.'), ('', 'The end.')]),
+          'a link leads to the top of its page if the place is not there: %s' % links(book))
+    page = content(book)['p1.xhtml'].decode()
+    check('links', 'href="p2.xhtml#two"' in page, 'one that works but is encoded is written plainly')
+    check('links', '<a>down</a>' in page and '<img' not in page and '<image' not in page,
+          'a link within the page is none any more, and the pictures are gone: %s' % page)
+
+    ncx = ET.fromstring(content(book)['toc.ncx'])
+    entries = [(el.get('id'), el.get('playOrder')) for el in ncx.iter() if el.get('playOrder')]
+    check('links', entries == [('one', '1'), ('part', '2'), ('two', '2')],
+          'an entry of toc.ncx goes, unless there is another one in it: %s' % entries)
+    check('links', b'pageList' not in content(book)['toc.ncx'], 'and a list goes with its last one')
+    guide = re.findall(rb'<reference[^>]*href="([^"]*)"', content(book)['content.opf'])
+    check('links', guide == [b'p2.xhtml'], 'the guide has the entry that works: %s' % guide)
 
 
 def check_corrections(tmp):
@@ -178,6 +246,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix='eplfcheck')
     try:
         check_corrections(tmp)
+        check_dead_links(tmp)
         check_off(tmp)
         check_failing(tmp)
     finally:

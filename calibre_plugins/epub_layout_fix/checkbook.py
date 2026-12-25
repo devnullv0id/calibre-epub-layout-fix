@@ -30,11 +30,112 @@ def _file_types(container, errors):
     return bool(wrong)
 
 
+def _missing_places(container, errors):
+    """A link to a place that is not on the page leads to the top of the page, which is where readers
+    go anyway. One to a place on its own page leads nowhere, so it is no link any more.
+
+    For calibre a place is also missing if the link has its name in the encoded form of a URL. Readers
+    find it, so there the link gets the name as it is.
+    """
+    from calibre.ebooks.oeb.base import OEB_DOCS, urlunquote
+
+    places = {}
+    for name in {e.name for e in errors}:
+        for link in container.parsed(name).xpath('//@href|//@src'):
+            page, _hash, place = link.partition('#')
+            target = container.href_to_name(link, name) if page else name
+            if not place or container.mime_map.get(target) not in OEB_DOCS:
+                continue
+            if target not in places:
+                places[target] = set(container.parsed(target).xpath('//@id|//@name'))
+            if place in places[target]:
+                continue
+            el, attribute = link.getparent(), link.attrname
+            if urlunquote(place) in places[target]:
+                el.set(attribute, page + '#' + urlunquote(place))
+            elif page:
+                el.set(attribute, page)
+            else:
+                del el.attrib[attribute]
+        container.dirty(name)
+
+
+#: The elements that are there for a file only. The others keep what else they have.
+_LOADS_A_FILE = frozenset({'link', 'img', 'image', 'source', 'track', 'embed', 'iframe'})
+
+
+def _missing_files(container, errors):
+    """A page does without the file, and a list without the entry.
+
+    calibre's own correction covers neither ``toc.ncx`` nor the guide. It does cover the stylesheets,
+    but it takes a missing font out of a list of fonts in a way that makes the whole list invalid. So
+    they are left alone.
+    """
+    from calibre.ebooks.oeb.base import NCX_MIME, OEB_DOCS, iterlinks
+    from calibre.ebooks.oeb.polish.utils import extract
+
+    missing = {(e.name, e.target_name) for e in errors}
+    done = False
+    for name in {e.name for e in errors}:
+        def is_missing(href):
+            return (name, container.href_to_name(href, name)) in missing
+
+        gone = []
+        if container.mime_map[name] in OEB_DOCS:
+            gone = [(el, attribute)
+                    for el, attribute, href, _at in iterlinks(container.parsed(name), False)
+                    if is_missing(href)]
+            for el, attribute in gone:
+                if el.tag.rpartition('}')[2] in _LOADS_A_FILE:
+                    extract(el)
+                else:
+                    el.attrib.pop(attribute, None)
+        elif name == container.opf_name:
+            gone = [el for el in container.opf_xpath('//opf:reference[@href]|//opf:link[@href]')
+                    if is_missing(el.get('href'))]
+            for el in gone:
+                container.remove_from_xml(el)
+            for guide in container.opf_xpath('//opf:guide[not(*)]'):
+                container.remove_from_xml(guide)
+        elif container.mime_map[name] == NCX_MIME:
+            gone = _without_entries(container.parsed(name), is_missing)
+        if gone:
+            container.dirty(name)
+            done = True
+    return done
+
+
+def _without_entries(ncx, is_missing):
+    """Take the entries out of a ``toc.ncx`` that lead to a missing file. One that has others in it
+    leads where the first of those does."""
+    gone = [el for el in ncx.xpath('//*[local-name()="content" and @src]')
+            if is_missing(el.get('src'))]
+    for el in gone:
+        working = [src for src in el.getparent().xpath('.//*[local-name()="content"]/@src')
+                   if not is_missing(src)]
+        if working:
+            el.set('src', working[0])
+            continue
+        entry, entries = el.getparent(), el.getparent().getparent()
+        if entries is not None:
+            entries.remove(entry)
+            if entries.xpath('local-name()="pageList" and not(*[local-name()="pageTarget"])'):
+                entries.getparent().remove(entries)
+    # entries have the same number if they lead to the same place, and none may be left out
+    numbers = {}
+    for entry in ncx.xpath('//*[@playOrder]') if gone else ():
+        src = ''.join(entry.xpath('*[local-name()="content"]/@src'))
+        entry.set('playOrder', str(numbers.setdefault(src, len(numbers) + 1)))
+    return gone
+
+
 #: What is corrected and how, by the class calibre has for the error. A correction gets the book and
 #: all errors of its class that one of the checks has found. It returns ``False`` if it did nothing.
 CORRECTIONS = {
+    'BadDestinationFragment': _missing_places,
     'CaseMismatch': _as_calibre,
     'DanglingIdReference': _as_calibre,
+    'DanglingLink': _missing_files,
     'MimetypeMismatch': _file_types,
     'MissingNCXRef': _as_calibre,
     'NookCover': _as_calibre,

@@ -70,6 +70,8 @@ book looks are corrected after the layout fixes:
 
 - a file type in the manifest that is not that of the file
 - links and pictures that differ from the name of the file in upper and lower case
+- links to files that the book does not have, also in `toc.ncx` and the guide, and links to places
+  that are not on the page: those lead to the top of the page then, as they do in a reader anyway
 - references to an `id` that is not on the page, as in `aria-describedby`
 - a spine that does not name the `toc.ncx`, and a cover entry that a Nook cannot read
 
