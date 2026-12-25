@@ -90,19 +90,52 @@ def _file_types(container, errors):
     return bool(pages) and _rename(container, pages) or bool(wrong)
 
 
+def _new_id(text, taken):
+    """An id like the text, but none of those that are taken."""
+    base = re.sub('[^a-zA-Z0-9_.-]', '_', text)
+    if not re.match('[a-zA-Z]', base):
+        base = 'id' + base
+    new, number = base, 1
+    while new in taken:
+        number += 1
+        new = '%s-%d' % (base, number)
+    taken.add(new)
+    return new
+
+
+def _change_package_ids(container, ids):
+    """Change ids in the package file, given as ``{old: new}``, and all that refers to them there."""
+    for el in container.opf.iter('*'):
+        for attribute in ('id', 'idref', 'toc', 'page-map', 'fallback', 'media-overlay',
+                          'unique-identifier'):
+            if el.get(attribute) in ids:
+                el.set(attribute, ids[el.get(attribute)])
+        if el.get('refines', '').startswith('#') and el.get('refines')[1:] in ids:
+            el.set('refines', '#' + ids[el.get('refines')[1:]])
+        if el.get('name') == 'cover' and el.get('content') in ids:
+            el.set('content', ids[el.get('content')])
+    container.dirty(container.opf_name)
+
+
 def _valid_ids(container, errors):
-    """calibre 6.7 does not change an id in the stylesheets, so there it stays as it is. In the
-    package file calibre changes it without most of what refers to it."""
+    """calibre changes an id in the package file without most of what refers to it. And calibre 6.7
+    does not change those of a page in the stylesheets, so there they stay as they are."""
+    taken = set(container.opf.xpath('//@id'))
+    listed = {old: _new_id(old, taken) for old in dict.fromkeys(
+        e.invalid_id for e in errors if e.name == container.opf_name)}
+    if listed:
+        _change_package_ids(container, listed)
     elsewhere = '\n'.join(_elsewhere(container).values())
     ids = [e for e in errors if hasattr(e, 'fix_batch') and e.name != container.opf_name
            and not re.search('#%s(?![\\w:.-])' % re.escape(e.invalid_id), elsewhere)]
-    return bool(ids) and ids[0].fix_batch(container, ids)
+    return bool(ids) and ids[0].fix_batch(container, ids) or bool(listed)
 
 
 def _double_ids(container, errors):
     """A link leads to the first element with the id, so the others can do without. If a stylesheet
-    uses it, they all look as they do because of it. And an entry of the manifest or of ``toc.ncx``
-    has to have one."""
+    uses it, they all look as they do because of it. The entries of the manifest and of ``toc.ncx``
+    have to have one, so they get another, unless something in the package file refers to the id: that
+    can mean any of them."""
     from calibre.ebooks.oeb.base import OEB_DOCS, OEB_STYLES
 
     styles = []
@@ -115,7 +148,17 @@ def _double_ids(container, errors):
     ids = [e for e in errors if container.mime_map[e.name] in OEB_DOCS
            and not re.search('#%s(?![\\w-])' % re.escape(e.duplicate_id), styles)]
     _as_calibre(container, ids)
-    return bool(ids)
+    named = {value.lstrip('#') for el in container.opf.iter('*') for attribute, value in el.items()
+             if attribute != 'id'}
+    entries = [e for e in errors if container.mime_map[e.name] not in OEB_DOCS
+               and not (e.name == container.opf_name and e.duplicate_id in named)]
+    for error in entries:
+        root = container.parsed(error.name)
+        taken = set(root.xpath('//@id'))
+        for el in [el for el in root.xpath('//*[@id]') if el.get('id') == error.duplicate_id][1:]:
+            el.set('id', _new_id(error.duplicate_id, taken))
+        container.dirty(error.name)
+    return bool(ids or entries)
 
 
 def _missing_places(container, errors):
@@ -229,9 +272,12 @@ def _links_of(container, name):
             if el.tag.rpartition('}')[2] != 'item' or el.get('id') in ids}
 
 
-#: The letters that a page may have outside its links and still be no more than an old cover or an old
-#: table of contents.
-_LITTLE_TEXT = 200
+def _has_text(container, name):
+    """Whether there is more to read on a page, apart from its links, than on a cover or in a table of
+    contents."""
+    text = container.parsed(name).xpath(
+        '//*[local-name()="body"]//text()[not(ancestor::*[local-name()="a"])]')
+    return len(''.join(''.join(text).split())) > 200
 
 
 def _unused_files(container, errors):
@@ -248,12 +294,8 @@ def _unused_files(container, errors):
     unused, has_cover = {}, get_raster_cover_name(container)
     for name in {e.name for e in errors}:
         base, mime = posixpath.basename(name).lower(), container.mime_map[name]
-        if mime in OEB_DOCS:
-            text = container.parsed(name).xpath(
-                '//*[local-name()="body"]//text()[not(ancestor::*[local-name()="a"])]')
-            if len(''.join(''.join(text).split())) > _LITTLE_TEXT:
-                continue
-        elif mime.startswith('image/') and 'cover' in base and not has_cover:
+        if (_has_text(container, name) if mime in OEB_DOCS
+                else mime.startswith('image/') and 'cover' in base and not has_cover):
             continue
         unused[name] = base
     listed = {container.opf_name}.union(container.href_to_name(href, container.opf_name)
@@ -276,6 +318,90 @@ def _unused_files(container, errors):
     return bool(unused or unlisted)
 
 
+def _package(container, errors):
+    """Entries of the package file that are there for nothing or twice, and what refers to them."""
+    from uuid import uuid4
+
+    from calibre.ebooks.oeb.base import DC, NCX_MIME, OEB_DOCS, urlunquote
+    from lxml import etree
+
+    find, remove = container.opf_xpath, container.remove_from_xml
+    before = etree.tostring(container.opf)
+    taken = set(find('//@id'))
+
+    for item in find('//opf:manifest/opf:item[not(@href)]'):
+        remove(item)
+    for href in {e.bad_href for e in errors if hasattr(e, 'bad_href')}:
+        # one on the web has no name in the book, and it has to be listed
+        if container.href_to_name(href, container.opf_name):
+            container.remove_item(container.href_to_name(href, container.opf_name))
+    for el in find('//*[@id=""]'):
+        del el.attrib['id']
+    for item in find('//opf:manifest/opf:item[not(@id)]'):
+        item.set('id', _new_id(posixpath.basename(item.get('href')), taken))
+    items, same = {}, {}
+    for item in find('//opf:manifest/opf:item'):
+        first = items.setdefault(item.get('href'), item)
+        if first is not item:
+            properties = first.get('properties', '').split() + item.get('properties', '').split()
+            if properties:
+                first.set('properties', ' '.join(dict.fromkeys(properties)))
+            same[item.get('id')] = first.get('id')
+            remove(item)
+    if same:
+        _change_package_ids(container, same)
+
+    files, seen = container.manifest_id_map, set()
+    for page in find('//opf:spine/opf:itemref'):
+        if page.get('idref') not in files or page.get('idref') in seen:
+            remove(page)
+        seen.add(page.get('idref'))
+    for page in find('//opf:spine/opf:itemref[1][@linear="no"]'):
+        name = files[page.get('idref')]
+        if (container.mime_map.get(name) in OEB_DOCS and not _has_text(container, name) and
+                container.parsed(name).xpath('//*[local-name()="img" or local-name()="image"]')):
+            # that is the cover; other pages may have a reason not to be in the reading order
+            del page.attrib['linear']
+    for spine in find('//opf:spine[@toc]'):
+        if container.mime_map.get(files.get(spine.get('toc'))) != NCX_MIME:
+            del spine.attrib['toc']
+
+    # some books have the name of the picture there in place of its id
+    pictures = {posixpath.basename(name): i for i, name in files.items()
+                if container.mime_map.get(name, '').startswith('image/')}
+    for cover in find('//opf:metadata/opf:meta[@name="cover"]'):
+        if cover.get('content') not in files:
+            picture = pictures.get(posixpath.basename(urlunquote(cover.get('content', ''))))
+            if picture:
+                cover.set('content', picture)
+            else:
+                remove(cover)
+    for cover in find('//opf:metadata/opf:meta[@name="cover"]')[1:]:
+        remove(cover)
+
+    for name in find('//opf:metadata/dc:identifier'):
+        if not (name.text or '').strip():
+            remove(name)
+    names = find('//opf:metadata/dc:identifier')
+    # the key to a font that is encrypted is made of the identifier, so there it stays as it is
+    if container.opf.get('unique-identifier') not in [el.get('id') for el in names] and not (
+            container.obfuscated_fonts):
+        if not names:
+            for metadata in find('//opf:metadata'):
+                names = [metadata.makeelement(DC('identifier'))]
+                names[0].text = 'urn:uuid:%s' % uuid4()
+                container.insert_into_xml(metadata, names[0])
+        if names:
+            if not names[0].get('id'):
+                names[0].set('id', _new_id('uid', taken))
+            container.opf.set('unique-identifier', names[0].get('id'))
+
+    changed = etree.tostring(container.opf) != before
+    if changed:
+        container.dirty(container.opf_name)
+    return changed
+
+
 #: What is corrected and how, by the class calibre has for the error. A correction gets the book and
 #: all errors for it that one of the checks has found. It returns ``False`` if it did nothing.
 CORRECTIONS = {
@@ -283,11 +409,22 @@ CORRECTIONS = {
     'CaseMismatch': _as_calibre,
     'DanglingIdReference': _as_calibre,
     'DanglingLink': _missing_files,
+    'DuplicateHref': _package,
     'DuplicateId': _double_ids,
+    'EmptyID': _package,
+    'EmptyIdentifier': _package,
     'EscapedName': _file_names,
+    'IncorrectCover': _package,
+    'IncorrectIdref': _package,
+    'IncorrectToc': _package,
     'InvalidId': _valid_ids,
     'MimetypeMismatch': _file_types,
+    'MissingHref': _package,
     'MissingNCXRef': _as_calibre,
+    'MultipleCovers': _package,
+    'NoHref': _package,
+    'NoUID': _package,
+    'NonLinearItems': _package,
     'NookCover': _as_calibre,
     'Unmanifested': _unused_files,
     'UnreferencedDoc': _unused_files,
@@ -310,12 +447,13 @@ def _checks():
 
 
 def _text(container):
-    """What there is to read on each page, in the order of the book."""
+    """What there is to read on each page. The order does not count: calibre puts the pages that
+    readers are told to skip at the end, so one that is no longer among them has another place."""
     from calibre.ebooks.oeb.base import OEB_DOCS
 
-    return [''.join(''.join(container.parsed(name).xpath(
+    return sorted(''.join(''.join(container.parsed(name).xpath(
         '//*[local-name()="body"]//text()[not(parent::*[local-name()="style"])]')).split())
-        for name, _linear in container.spine_names if container.mime_map[name] in OEB_DOCS]
+        for name in dict(container.spine_names) if container.mime_map[name] in OEB_DOCS)
 
 
 def correct(container):

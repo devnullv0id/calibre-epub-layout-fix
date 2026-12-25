@@ -42,7 +42,7 @@ def findings(path):
 def content(path):
     """The files of a book, without the time at which calibre has packed it."""
     with zipfile.ZipFile(path) as z:
-        return {name: re.sub(rb'(?<=property="dcterms:modified")[^<]*', b'', z.read(name))
+        return {name: re.sub(rb'(property="dcterms:modified"[^>]*>)[^<]*', rb'\1', z.read(name))
                 for name in z.namelist()}
 
 
@@ -184,14 +184,12 @@ def check_names(tmp):
           'names that are not as they should be: %s' % dict(before))
     res = process(book)
     after, files = findings(book), content(book)
-    check('names', not res['error'] and after == {'EscapedName': 1, 'InvalidId': 1, 'DuplicateId': 2,
-                                                  'Unmanifested': 1},
-          'only some are left: %s, %s' % (dict(after), res['error'] or res['steps']))
+    check('names', not res['error'] and after == {'EscapedName': 1, 'InvalidId': 1, 'DuplicateId': 1},
+          'one of each is left: %s, %s' % (dict(after), res['error'] or res['steps']))
     check('names', b'part%20three.xhtml#3c' in files['map.xml'] and 'part three.xhtml' in files
           and b'id="3c"' in files['part three.xhtml'], 'what the page map names keeps its name')
     check('names', files['part_one.xhtml'].count(b'id="twice"') == 2,
           'and so do two elements that look as they do because of their id')
-    check('names', files['The_book.opf'].count(b' id="a"') == 2, 'and two entries of the manifest')
     check('names', links(book) == led_to, 'every link leads where it did: %s' % links(book))
     check('names', 'two.xhtml' in files and 'four.html' in files
           and b'href="four.html" media-type="application/xhtml+xml"' in files['The_book.opf'],
@@ -282,6 +280,115 @@ def check_leftovers(tmp):
           'a picture goes together with the rule that used it')
     check('leftovers', not process(book, polish_ops=ops)['rewritten_by'],
           'and another run has nothing to do either')
+
+
+def broken_package(tmp, identifier=''):
+    """A book with a package file in which almost everything is wrong that can be."""
+    from make_fixtures import CSS, build, epub_page, page, png
+    point = ('<navPoint id="same"><navLabel><text>%s</text></navLabel><content src="%s.xhtml"/>'
+             '</navPoint>')
+    return shutil.move(build('package.epub', {
+        'style.css': CSS, 'front.png': png(9, 12), 'a.png': png(9, 9), 'b.png': png(9, 9),
+        'data.bin': b'data',
+        'toc.ncx': '<?xml version="1.0" encoding="utf-8"?>\n<ncx xmlns="http://www.daisy.org/z3986/'
+                   '2005/ncx/" version="2005-1"><navMap>%s%s</navMap></ncx>\n'
+                   % (point % ('One', 'p1'), point % ('Two', 'p2')),
+        'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
+                               '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
+        'cover.xhtml': page('<p><img src="front.png" alt="Cover"/></p>'),
+        'p1.xhtml': page('<p>One. <img src="a.png" alt="a"/> <img src="b.png" alt="b"/></p>'),
+        'p2.xhtml': page('<p>Two, and see the <a href="notes.xhtml">notes</a>.</p>'),
+        'notes.xhtml': page('<p>Notes.</p>'),
+        'content.opf': '''<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title id="1 title">Fixture</dc:title>
+    <dc:language>en</dc:language>
+    <dc:identifier id=""/>%s
+    <meta refines="#1 title" property="title-type">main</meta>
+    <meta name="cover" content="front.png"/>
+    <meta name="cover" content="nobody"/>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    <item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/>
+    <item id="p1" href="p1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="p1 again" href="p1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="2nd" href="p2.xhtml" media-type="application/xhtml+xml"/>
+    <item id="notes" href="notes.xhtml" media-type="application/xhtml+xml"/>
+    <item id="gone" href="gone.xhtml" media-type="application/xhtml+xml"/>
+    <item id="nothing" media-type="application/xhtml+xml"/>
+    <item id="" href="style.css" media-type="text/css"/>
+    <item id="1.png" href="front.png" media-type="image/png"/>
+    <item id="a" href="a.png" media-type="image/png"/>
+    <item id="a" href="b.png" media-type="image/png"/>
+    <item id="data" href="data.bin" media-type="application/octet-stream" fallback="1.png"/>
+    <item id="web" href="http://example.com/a.mp3" media-type="audio/mpeg"/>
+    <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+  </manifest>
+  <spine toc="nobody">
+    <itemref idref="cover" linear="no"/>
+    <itemref idref="p1 again"/>
+    <itemref idref="nobody"/>
+    <itemref idref="gone"/>
+    <itemref idref="nothing"/>
+    <itemref idref="2nd"/>
+    <itemref idref="2nd"/>
+    <itemref idref="notes" linear="no"/>
+  </spine>
+</package>
+''' % identifier}), os.path.join(tmp, 'package.epub'))
+
+
+def check_package(tmp):
+    print('\n=== the package file ===')
+    isbn = 'urn:isbn:9780000000002'
+    book = broken_package(tmp, '<dc:identifier>%s</dc:identifier>' % isbn)
+    before, led_to = findings(book), links(book)
+    check('before', set(before) == {
+        'DanglingLink', 'DuplicateHref', 'DuplicateId', 'EmptyID', 'EmptyIdentifier',
+        'IncorrectCover', 'IncorrectIdref', 'IncorrectToc', 'InvalidId', 'MissingHref',
+        'MultipleCovers', 'NoHref', 'NoUID', 'NonLinearItems', 'Unmanifested'},
+        'all sorts of errors: %s' % dict(before))
+    res = process(book)
+    after, files = findings(book), content(book)
+    check('package', after == {'MissingHref': 1, 'NonLinearItems': 1},
+          'a file on the web and a page that is off the path on purpose are left: %s, %s'
+          % (dict(after), res['error'] or res['steps']))
+    root = ET.fromstring(files['content.opf'])
+
+    def every(tag):
+        return [el for el in root.iter() if el.tag.rpartition('}')[2] == tag]
+    files_by_id = {el.get('id'): el.get('href') for el in every('item')}
+    check('package', len(files_by_id) == len(every('item')) == 12
+          and all(re.match(r'[a-zA-Z][\w.-]*$', i or '') for i in files_by_id),
+          'every file has an entry with an id of its own: %s' % files_by_id)
+    spine = [(files_by_id.get(el.get('idref')), el.get('linear')) for el in every('itemref')]
+    check('package', spine == [('cover.xhtml', None), ('p1.xhtml', None), ('p2.xhtml', None),
+                               ('notes.xhtml', 'no')], 'the book begins with its cover: %s' % spine)
+    check('package', files_by_id.get(every('spine')[0].get('toc')) == 'toc.ncx',
+          'the spine names the toc.ncx')
+    covers = [files_by_id.get(el.get('content')) for el in every('meta') if el.get('name') == 'cover']
+    check('package', covers == ['front.png'], 'one cover, and it is there: %s' % covers)
+    fallback = [files_by_id.get(el.get('fallback')) for el in every('item') if el.get('fallback')]
+    check('package', fallback == ['front.png'], 'a file has the fallback it had: %s' % fallback)
+    check('package', ['#' + el.get('id') for el in every('title')]
+          == [el.get('refines') for el in every('meta') if el.get('refines')],
+          'and the title what is said about it')
+    check('package', [(el.get('id'), el.text) for el in every('identifier')]
+          == [(root.get('unique-identifier'), isbn)], 'the ISBN is what identifies the book')
+    points = re.findall(rb'navPoint id="([^"]*)"', files['toc.ncx'])
+    check('package', len(set(points)) == 2,
+          'the entries of the toc.ncx have different ids: %s' % points)
+    check('package', links(book) == led_to, 'every link leads where it did')
+    check('package', not process(book)['rewritten_by'], 'another run has nothing to do')
+
+    book = broken_package(tmp)
+    process(book)
+    uid = re.findall(rb'<dc:identifier id="[^"]+">(urn:uuid:[0-9a-f-]{36})<',
+                     content(book)['content.opf'])
+    check('package', len(uid) == 1 and 'NoUID' not in findings(book),
+          'a book that nothing identifies gets a number: %s' % uid)
 
 
 def check_dead_links(tmp):
@@ -396,6 +503,7 @@ def main():
         check_corrections(tmp)
         check_names(tmp)
         check_leftovers(tmp)
+        check_package(tmp)
         check_dead_links(tmp)
         check_off(tmp)
         check_failing(tmp)

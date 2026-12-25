@@ -80,6 +80,9 @@ book looks are corrected after the layout fixes:
   page outside the reading order. No reader shows them, so they are deleted. A page with a text of its
   own stays, and so does a picture called `cover` if the book does not say what its cover is
 - files that the book uses but does not list in its manifest
+- entries of the manifest, the reading order and the cover that lead nowhere or are there twice
+- a cover at the start of the book that readers are told to skip (`linear="no"`)
+- a book without an identifier
 - a spine that does not name the `toc.ncx`, and a cover entry that a Nook cannot read
 
 Whatever else Check book finds is left as it is, and the summary lists it for each book.
