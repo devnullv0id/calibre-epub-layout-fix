@@ -654,6 +654,10 @@ class FixLayoutGui(_BaseGui):
 
     def shutting_down(self):
         self.watcher.detach()
+        # a conversion has a process of its own, which would not end with calibre
+        for job in self.gui.job_manager.jobs:
+            if getattr(job, 'type', None) == 'epub_layout_fix':
+                job.abort.set()
 
     def run_automatic(self, book_ids):
         """Called by the watcher once an import has settled. Never shows a dialog up front."""

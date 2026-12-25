@@ -147,6 +147,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When a single book was converted, the *EPUB output* page of calibre's window won over the plugin's
   target version, and calibre stretched the cover, which was only repaired with *Repair stretched
   covers* on. Several books at once were converted as intended.
+- Every conversion left its unpacked files in the temporary folder until calibre was closed. It has a
+  process of its own now, like calibre's own conversions, which takes them along when it ends. It can
+  also be cancelled at any moment, and calibre survives if it crashes.
 - With automatic fixing on, books in another format were converted with calibre's built-in settings.
   What you had set under *Preferences → Conversion*, such as margins or extra CSS, had no effect.
 

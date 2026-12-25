@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Worker entry points.
 
-Everything here runs on calibre's job thread. It must not touch the GUI or the library database
-- book data arrives as file paths and results go back through the return value, with the caller
-writing to the library on the GUI thread.
+Everything here runs on calibre's job thread, but for :func:`_convert`, which gets a process of its
+own. It must not touch the GUI or the library database - book data arrives as file paths and
+results go back through the return value, with the caller writing to the library on the GUI thread.
 """
 
 from __future__ import annotations
 
 import os
+import time
 import traceback
 import zlib
 
@@ -156,9 +157,59 @@ def beautify_book(path, log=None):
 
 def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_version='3',
                     abort=None):
-    """Convert any calibre-readable format to EPUB, in process.
+    """Convert any calibre-readable format to EPUB, in a process of its own as calibre does it.
 
-    By far the longest stage, so it can be cancelled whenever calibre reports how far it is.
+    A conversion leaves what it has unpacked until its process ends, and it is by far the longest
+    stage. This way it can be cancelled at any moment, and if it crashes, calibre does not.
+    """
+    from calibre.ptempfile import TemporaryDirectory
+    from calibre.utils.config import prefs
+    from calibre.utils.ipc.simple_worker import WorkerError, two_part_fork_job
+    from calibre.utils.logging import Log
+    from calibre.utils.serialize import msgpack_dumps
+    from polyglot.binary import as_hex_unicode
+
+    log = log or Log()
+    job = (os.path.abspath(src_path), os.path.abspath(dest_path), list(recommendations or []),
+           target_version, log.filter_level)
+    with TemporaryDirectory('_conversion') as folder:
+        # by default a worker uses the temporary folder of calibre itself
+        run = two_part_fork_job({'CALIBRE_WORKER_TEMP_DIR': as_hex_unicode(msgpack_dumps(folder))},
+                                prefs['worker_process_priority'])
+        output = open(run.worker.log_path, encoding='utf-8', errors='replace')
+
+        def relay():
+            """Pass on what it has said. calibre calls this to ask whether the worker is alive."""
+            said = output.read().rstrip()
+            if said:
+                log.print_with_flush(max(log.INFO, log.filter_level), said)
+            return True
+
+        try:
+            outcome = run(__name__, '_convert', job, heartbeat=relay, abort=abort)['result']
+        except WorkerError as e:
+            log.error(e.orig_tb)
+            outcome = False, str(e)
+        finally:
+            run.worker.child.wait()
+            relay()
+            output.close()
+            _remove(run.worker.log_path)
+    _stop_if_cancelled(abort)
+    return outcome
+
+
+def _remove(path):
+    """Remove a file as soon as nothing has it open any more, which matters on Windows."""
+    for _attempt in range(50):
+        try:
+            return os.remove(path)
+        except PermissionError:
+            time.sleep(0.1)
+
+
+def _convert(src_path, dest_path, recs, target_version, log_level):
+    """What the process of a conversion does. -> ``(ok, message)``
 
     Two options are forced regardless of what the conversion window says:
 
@@ -175,11 +226,9 @@ def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_
         return False, 'conversion unavailable: %s' % e
 
     try:
-        recs = list(recommendations or [])
         # like calibre: what is empty in the library is not filled from the file
         from_library = any(name == 'read_metadata_from_opf' for name, _value, _level in recs)
-        plumber = Plumber(src_path, dest_path, log or Log(),
-                          report_progress=lambda *args: _stop_if_cancelled(abort),
+        plumber = Plumber(src_path, dest_path, Log(log_level),
                           override_input_metadata=from_library)
         # These go first: calibre keeps the first value of the highest level, and its window for
         # one book passes that level with everything it has.
@@ -188,8 +237,6 @@ def convert_to_epub(src_path, dest_path, recommendations=None, log=None, target_
             forced.append(('epub_version', target_version, OptionRecommendation.HIGH))
         plumber.merge_ui_recommendations(forced + recs)
         plumber.run()
-    except Cancelled:
-        raise
     except Exception as e:                                     # noqa: BLE001
         return False, '%s: %s' % (type(e).__name__, e)
     return True, ''

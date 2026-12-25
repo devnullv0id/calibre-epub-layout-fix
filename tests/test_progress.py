@@ -119,6 +119,64 @@ def main():
         res4, msgs4 = cancelled_while('Converting', {'path': out4, 'convert_from': src})
         check('cancel', res4['error'] == 'cancelled' and not os.path.exists(out4),
               'a conversion is not even finished: %s, %s' % (res4['error'], msgs4))
+
+        # --- a conversion has a process of its own, like calibre's ------------------------
+        from calibre.ptempfile import base_dir
+        from calibre.utils.ipc import simple_worker
+        from calibre.utils.logging import Log
+
+        class Listener(object):
+            """Takes what is logged, and cancels with the first of it if told to."""
+
+            def __init__(self, abort=None):
+                self.heard, self.abort = [], abort
+
+            def prints(self, level, *args, **kw):
+                self.heard.append(' '.join(map(str, args)))
+                if self.abort is not None:
+                    self.abort.set()
+
+        def convert(source, abort=None):
+            log = Log()
+            log.outputs = [Listener(abort)]
+            before = set(os.listdir(base_dir()))
+            try:
+                outcome = jobs.convert_to_epub(source, out5, log=log, abort=abort)
+            except jobs.Cancelled:
+                outcome = 'cancelled'
+            left = sorted(set(os.listdir(base_dir())) - before)
+            return outcome, '\n'.join(log.outputs[0].heard), left
+
+        out5 = os.path.join(tmp, 'own-process.epub')
+        outcome, heard, left = convert(src)
+        check('process', outcome == (True, '') and 'Creating EPUB Output' in heard,
+              'its output ends up in the log of the job: %d lines' % len(heard.splitlines()))
+        check('process', not left, 'nothing it unpacked stays behind: %s' % left)
+        os.remove(out5)
+
+        long_text = os.path.join(tmp, 'long.txt')
+        with open(long_text, 'w', encoding='utf-8') as f:
+            f.write('Just one of many paragraphs.\n\n' * 40000)
+        outcome, heard, left = convert(long_text, threading.Event())
+        check('process', outcome == 'cancelled' and heard and not os.path.exists(out5),
+              'it stops halfway if it is cancelled: %s' % (outcome,))
+        check('process', not left, 'and leaves nothing behind either: %s' % left)
+
+        start = simple_worker.two_part_fork_job
+
+        def doomed(*args):
+            run = start(*args)
+            run.worker.child.kill()
+            return run
+
+        simple_worker.two_part_fork_job = doomed
+        try:
+            outcome, heard, left = convert(src)
+        finally:
+            simple_worker.two_part_fork_job = start
+        check('process', outcome[0] is False and outcome[1],
+              'one that dies is a conversion that failed: %s' % (outcome,))
+        check('process', not left, 'which leaves nothing behind: %s' % left)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

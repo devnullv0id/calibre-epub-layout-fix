@@ -76,7 +76,7 @@ read back through `config` is the one the engine receives.
 | File | Contains |
 |---|---|
 | `fixer.py` | The engine. No calibre or Qt imports, so it is testable on its own |
-| `jobs.py` | Worker entry points; runs on calibre's job thread, never touches the GUI |
+| `jobs.py` | Worker entry points; runs on calibre's job thread, conversions in a process of their own; never touches the GUI |
 | `ui.py` | The four `InterfaceAction`s and the job plumbing |
 | `cli.py` | The command line, reached through `Plugin.cli_main` |
 | `panel.py` | The settings widgets, shared by the conversion window and Preferences |

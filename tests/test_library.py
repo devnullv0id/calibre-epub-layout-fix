@@ -1080,6 +1080,18 @@ def check_failed_stage(legacy_db, tmp):
           'and does so when there was nothing to repair:\n%s' % text)
 
 
+def wait_for(ready, seconds):
+    """Let calibre work until something is the case, but not for ever."""
+    try:
+        from qt.core import QApplication
+    except ImportError:
+        from PyQt5.Qt import QApplication
+    deadline = time.time() + seconds
+    while not ready() and time.time() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.02)
+
+
 def run_batch(act, specs, cancel=(), worker=None):
     """Hand jobs to calibre's own job manager, and cancel some of them while the first is running.
 
@@ -1087,10 +1099,6 @@ def run_batch(act, specs, cancel=(), worker=None):
     """
     from calibre.gui2.jobs import JobManager
     from calibre_plugins.epub_layout_fix import jobs, ui
-    try:
-        from qt.core import QApplication
-    except ImportError:
-        from PyQt5.Qt import QApplication
 
     act.gui.job_manager = manager = JobManager()
     cancelled = threading.Event()
@@ -1098,12 +1106,6 @@ def run_batch(act, specs, cancel=(), worker=None):
     def wait_and_work(spec, **kw):
         cancelled.wait(30)
         return (worker or jobs.run_single)(spec, **kw)
-
-    def wait_for(ready, seconds):
-        deadline = time.time() + seconds
-        while not ready() and time.time() < deadline:
-            QApplication.processEvents()
-            time.sleep(0.02)
 
     shown, real = [], ui.info_dialog
     ui.info_dialog = lambda *a, **k: shown.append(a[2])
@@ -1162,6 +1164,40 @@ def check_cancelling(legacy_db, tmp):
           'with every job cancelled there is nothing to sum up: %s' % shown)
 
 
+def check_closing_calibre(legacy_db, tmp):
+    """calibre can be closed while a book is converted, and the conversion ends with it. It has a
+    process of its own, which would go on otherwise."""
+    print('\n=== closing calibre during a conversion ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.gui2.jobs import JobManager
+    from calibre_plugins.epub_layout_fix import ui
+    from calibre_plugins.epub_layout_fix.automation import ImportWatcher
+
+    gui = FakeGui(legacy_db)
+    gui.job_manager = manager = JobManager()
+    act = ui.FixLayoutGui(gui, None)
+    act.gui, act.watcher = gui, ImportWatcher(act)
+    text = os.path.join(tmp, 'long.txt')
+    with open(text, 'w', encoding='utf-8') as f:
+        f.write('Just one of many paragraphs.\n\n' * 40000)
+    book_id = legacy_db.new_api.add_books([(Metadata('Long', ['X']), {'TXT': text})],
+                                          add_duplicates=True)[0][0]
+    try:
+        act._start(act._convert_jobs([book_id]), 'A long conversion')
+        wait_for(lambda: manager.jobs and 'TXT Input' in manager.jobs[0].log.plain_text, 30)
+        job = manager.jobs[0]
+        check('closing', job.duration is None, 'the conversion is running')
+        act.shutting_down()
+        began = time.time()
+        wait_for(lambda: job.duration is not None, 30)
+        check('closing', job.result and job.result['error'] == 'cancelled'
+              and time.time() - began < 5, 'and stops at once: %.1fs' % (time.time() - began))
+    finally:
+        manager.timer.stop()
+        manager.threaded_server.close()
+        manager.server.close()
+
+
 def check_temp_files(legacy_db, tmp):
     """The files made for a job go when the job is over, whatever became of it. calibre would only
     remove them when it is closed."""
@@ -1186,7 +1222,8 @@ def check_temp_files(legacy_db, tmp):
                                     ('Broken', 'DOCX', junk), ('Never started', 'TXT', text))]
 
     def files():
-        return {f for f in os.listdir(base_dir()) if os.path.isfile(os.path.join(base_dir(), f))}
+        """Without what calibre keeps there for itself: job logs, and what it counts pages in."""
+        return {f for f in os.listdir(base_dir()) if f != 'threaded_job_logs' and '.pc' not in f}
 
     def left():
         """What is new. calibre counts the pages of new books meanwhile, so not at first sight."""
@@ -1506,6 +1543,9 @@ def main():
 
         # --- cancelling jobs of a batch ------------------------------------------------
         check_cancelling(ldb, tmp)
+
+        # --- closing calibre while a job runs ------------------------------------------
+        check_closing_calibre(ldb, tmp)
 
         # --- what a job leaves behind --------------------------------------------------
         check_temp_files(ldb, tmp)
