@@ -101,7 +101,8 @@ def test_polish_twice(workdir):
 
     subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
                    check=True, capture_output=True, cwd=HERE)
-    for name, entry in (('imgcover', 'front.xhtml'), ('imagename', 'p1.xhtml')):
+    for name, entry in (('imgcover', 'front.xhtml'), ('imagename', 'p1.xhtml'),
+                        ('cover', 'c0.xhtml')):
         for option in ('remove_unused_css', 'remove_soft_hyphens'):
             book = os.path.join(workdir, '%s-%s.epub' % (name, option))
             shutil.copy(os.path.join(HERE, 'fixtures', name + '.epub'), book)

@@ -1391,9 +1391,10 @@ def set_cover_background(text, color=None):
     m = re.search(r'</style>', text, re.I)
     if m:
         return text[:m.start()] + rules + text[m.start():], True
-    m = re.search(r'</head>', text, re.I)
+    # in front of the <meta> that calibre moves to the end of the head whenever it writes a page
+    m = re.search(r'(?:\s*<meta\b[^>]*\bhttp-equiv[^>]*>)?\s*</head>', text, re.I)
     if m:
-        block = '  <style type="text/css">%s</style>\n  ' % rules
+        block = '\n    <style type="text/css">%s</style>' % rules
         return text[:m.start()] + block + text[m.start():], True
     return text, False
 

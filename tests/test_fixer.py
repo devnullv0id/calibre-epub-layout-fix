@@ -392,6 +392,10 @@ def test_covers(workdir):
         check('cover', fixer.set_cover_background(block, colour)[1] == changes,
               'rules calibre has only written in another way %s for the colour %s'
               % ('are replaced' if changes else 'stay', colour))
+    last = '<meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>\n  </head>'
+    t, _changed = fixer.set_cover_background('<head>\n    ' + last)
+    check('cover', fixer.COVER_MARKER in t and t.endswith(last),
+          'the rules go before the <meta> that calibre puts last in every page: %r' % t[-90:])
     for name in ('cover', 'imgcover'):
         res, _z = fixed(workdir, name, dark_cover=False)
         check(name, res.cover_fixed, 'a repaired cover counts without dark bands too: %s'
