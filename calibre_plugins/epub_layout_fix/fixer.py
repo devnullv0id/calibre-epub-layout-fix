@@ -163,7 +163,15 @@ PAGE_WIDTH, PAGE_HEIGHT = 1000, 1333
 UNITS = {'px': 1, 'pt': 96 / 72, 'pc': 16, 'in': 96, 'cm': 96 / 2.54, 'mm': 9.6 / 2.54,
          'em': 16, 'rem': 16, 'ex': 8, 'ch': 8}
 
-_LENGTH_RE = re.compile(r'([+-]?(?:\d+(?:\.\d+)?|\.\d+))([a-z]*)$')
+#: The units that do depend on it, as a share of the page or of what is around an element
+RELATIVE_UNITS = frozenset({'%', 'vw', 'vh', 'vmin', 'vmax'})
+
+_LENGTH_RE = re.compile(r'([+-]?(?:\d+(?:\.\d+)?|\.\d+))(%|[a-z]*)$')
+
+#: The properties that take sizes, and the words that can stand for one
+SIZE_PROPS = TRACKED_PROPS - {'box-sizing', 'display'} | {'margin', 'padding'}
+SIZE_WORDS = frozenset({'auto', 'none', 'inherit', 'initial', 'unset', 'revert',
+                        'min-content', 'max-content', 'fit-content'})
 _RULE_RE = re.compile(r'([^{}]+)\{([^{}]*)\}')
 _COMMENT_RE = re.compile(r'/\*.*?\*/', re.S)
 #: @charset, @import and @namespace: they end with a semicolon, not with a block
@@ -235,6 +243,13 @@ def _flatten_at_rules(css):
     return ''.join(out)
 
 
+def _is_size(value):
+    """Whether a browser accepts this as a size: it skips what it cannot read, like ``1..5%``."""
+    m = _LENGTH_RE.match(value)
+    return (value in SIZE_WORDS or _pixels(value) is not None
+            or bool(m) and m.group(2) in RELATIVE_UNITS)
+
+
 def _declarations(text):
     """The inside of a rule or of a ``style`` attribute as ``{prop: (value, important)}``."""
     decls = {}
@@ -248,6 +263,9 @@ def _declarations(text):
             continue
         important = bool(re.search(r'!\s*important', val, re.I))
         val = re.sub(r'!\s*important', '', val, flags=re.I).strip().lower()
+        # calc() and its like are sizes as well, just none that could be read here
+        if prop in SIZE_PROPS and '(' not in val and not all(map(_is_size, val.split())):
+            continue
         if val and (important or not decls.get(prop, ('', False))[1]):
             decls[prop] = (val, important)
     return decls

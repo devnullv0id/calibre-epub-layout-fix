@@ -95,6 +95,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An image with `!important` in its `style` attribute was never taken for a full-page image, however
   wide it was. And a `style` attribute won over a stylesheet rule that says `!important`, which has
   to be the other way round.
+- A mistyped width in the CSS, such as `1..5%`, made the whole book fail. A value that is not a size
+  is skipped now, as a browser does it, and the one before it counts.
 
 ### Added
 

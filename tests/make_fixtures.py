@@ -697,6 +697,8 @@ sizes = {
                                        styled('width: 90% !important')),
     "small-sheet-important.xhtml": sized('img { width: 30% !important; }', styled('width: 90%')),
     "small-first-important.xhtml": sized('img { width: 30% !important; width: 90%; }'),
+    "full-typo.xhtml": sized('img { width: 90%; width: 1..5%; }'),
+    "full-no-unit.xhtml": sized('img { width: 90%; } div img { width: 300; }'),
 }
 build("sizes.epub", dict(sheets, **sizes, **{
     "map.png": png(1200, 1800),
