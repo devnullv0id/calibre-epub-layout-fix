@@ -86,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every book that was polished, upgraded to EPUB 3 or beautified left a complete unpacked copy in the
   temporary folder until calibre was closed. With polish on, the default, that was every book. Each
   stage removes its copy now.
+- The first rule of a stylesheet was ignored if an `@charset`, `@import` or `@namespace` line came
+  before it. If that was the rule that makes an image small, the image was blown up to a full page.
 
 ### Added
 

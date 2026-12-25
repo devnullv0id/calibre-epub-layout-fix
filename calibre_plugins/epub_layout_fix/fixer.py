@@ -158,14 +158,17 @@ def image_size(data):
 
 _RULE_RE = re.compile(r'([^{}]+)\{([^{}]*)\}')
 _COMMENT_RE = re.compile(r'/\*.*?\*/', re.S)
+#: @charset, @import and @namespace: they end with a semicolon, not with a block
+_STATEMENT_RE = re.compile(r'@[\w-]+[^;{}]*;')
 _ATRULE_RE = re.compile(r'@(?:media|supports)[^{]*\{', re.I)
 _COMPOUND_RE = re.compile(r'^([a-zA-Z][\w-]*|\*)?((?:[.#][\w-]+)*)$')
 _ZERO_RE = re.compile(r'^0(\.0+)?[a-z%]*$')
 
 
 def _flatten_at_rules(css):
-    """Unwrap @media/@supports blocks so the rules inside are still seen."""
-    css = _COMMENT_RE.sub('', css)
+    """Unwrap @media/@supports blocks so the rules inside are still seen, and drop the statements
+    that would otherwise be taken for a part of the next rule."""
+    css = _STATEMENT_RE.sub('', _COMMENT_RE.sub('', css))
     out = []
     i = 0
     while True:

@@ -642,6 +642,37 @@ build("imagename.epub", {
                                ("img", "Tom%20&amp;%20Jerry's.png", "image/png")], ["p1"]),
 })
 
+# ---- 26. one image per page, each sized in another way ----
+# A page is named after how large a browser shows its image. The file is 1200 pixels wide, so
+# whoever misses what sets the size takes the image for a full page.
+IMAGE = '<div><img src="map.png" alt=""/></div>'
+
+
+def sized(css, body=IMAGE):
+    return page(body, '\n    <style type="text/css">%s</style>' % css)
+
+
+def linked(sheet, body=IMAGE):
+    return page(body, '\n    <link rel="stylesheet" type="text/css" href="%s"/>' % sheet)
+
+
+sheets = {
+    "style.css": CSS,
+    "statements.css": '@charset "utf-8";\n@namespace epub "http://www.idpf.org/2007/ops";\n'
+                      'img { width: 30%; }',
+}
+sizes = {
+    "full-width.xhtml": sized('img { width: 90%; }'),
+    "small-statements.xhtml": linked('statements.css'),
+}
+build("sizes.epub", dict(sheets, **sizes, **{
+    "map.png": png(1200, 1800),
+    "content.opf": opf("3.0", [("p%d" % i, name, "application/xhtml+xml")
+                               for i, name in enumerate(sizes)]
+                       + [("css%d" % i, name, "text/css") for i, name in enumerate(sheets)]
+                       + [("img", "map.png", "image/png")], ["p%d" % i for i in range(len(sizes))]),
+}))
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

@@ -537,6 +537,20 @@ def test_verification(workdir):
         check('verify', said in found, '%s is refused: %s' % (what, found))
 
 
+def test_sizes(workdir):
+    """Only an image that is shown large is a full-page image. Every page is named after how large
+    a browser shows the one on it."""
+    print('\n=== how large an image is shown ===')
+    res, z = fixed(workdir, 'sizes')
+    why = {e['page']: e['reason'] for e in res.ledger}
+    for name in z.namelist():
+        if name.startswith('full-'):
+            check('sizes', '<svg' in page(z, name), '%s is rebuilt: %s' % (name, why.get(name)))
+        elif name.startswith('small-'):
+            check('sizes', z.read(name) == original(workdir, 'sizes', name),
+                  '%s is left as it is: %s' % (name, why.get(name)))
+
+
 # ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
@@ -628,6 +642,7 @@ def main():
         test_file_names(workdir)
         test_entities(workdir)
         test_verification(workdir)
+        test_sizes(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:
