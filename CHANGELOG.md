@@ -108,6 +108,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and listed in the report as `unreadable-css`.
 - Some JPEG files were listed as `unreadable-image`, and their page or cover left as it was: those with
   a padding byte in front of the part that holds the size, which the format allows.
+- The size of an SVG file was taken from the first width in it, even that of a line, and a mistyped
+  `viewBox` made the whole book fail. What counts now is the `width` and `height` of the drawing
+  itself, in any unit, and its `viewBox` where these are missing. An icon drawn on a large canvas is
+  no longer taken for a full-page image.
 
 ### Added
 

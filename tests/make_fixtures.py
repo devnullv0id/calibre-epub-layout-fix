@@ -138,14 +138,18 @@ build("webpsvg.epub", {
                                ("i3", "c.jpg", "image/jpeg")], ["p1", "p2", "p3"]),
 })
 
-# ---- 4. unknown image format -> must be reported, not silently dropped ----
+# ---- 4. unknown image format, or one without a size -> must be reported, not silently dropped ----
 build("badimg.epub", {
     "style.css": CSS,
     "x.jxr": b"\x00\x01\x02\x03" * 64,
+    "y.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"/>',
     "p1.xhtml": page('<div><img src="x.jxr" class="imgfull" alt=""/></div>'),
+    "p2.xhtml": page('<div><img src="y.svg" class="imgfull" alt=""/></div>'),
     "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("p2", "p2.xhtml", "application/xhtml+xml"),
                                ("css", "style.css", "text/css"),
-                               ("i1", "x.jxr", "image/vnd.ms-photo")], ["p1"]),
+                               ("i1", "x.jxr", "image/vnd.ms-photo"),
+                               ("i2", "y.svg", "image/svg+xml")], ["p1", "p2"]),
 })
 
 # ---- 5. existing SVG page object with preserveAspectRatio="none" ----
@@ -672,6 +676,20 @@ def styled(style):
     return IMAGE.replace('<img', '<img style="%s"' % style)
 
 
+def drawing(name):
+    return IMAGE.replace('map.png', name)
+
+
+# the same picture as SVG, except for the icon
+drawings = {name: '<svg xmlns="http://www.w3.org/2000/svg" %s</svg>' % rest for name, rest in {
+    "stroke.svg": 'stroke-width="2" width="1200" height="1800">',
+    "symbol.svg": 'width="1200" height="1800"><symbol id="s" viewBox="0 0 24 24"/>',
+    "inches.svg": 'width="12.5in" height="18.75in">',
+    "typo.svg": 'width="1200" height="1800" viewBox="0 0 1..5 1800">',
+    "long.svg": 'width="1200" height="1800" %s>' % ' '.join(
+        'xmlns:a%d="http://ns.adobe.com/%d/"' % (i, i) for i in range(80)),
+    "icon.svg": 'width="24" height="36" viewBox="0 0 1200 1800">',
+}.items()}
 sheets = {
     "style.css": CSS,
     "statements.css": '@charset "utf-8";\n@namespace epub "http://www.idpf.org/2007/ops";\n'
@@ -711,6 +729,13 @@ sizes = {
     "small-first-important.xhtml": sized('img { width: 30% !important; width: 90%; }'),
     "full-typo.xhtml": sized('img { width: 90%; width: 1..5%; }'),
     "full-no-unit.xhtml": sized('img { width: 90%; } div img { width: 300; }'),
+    # what the file says
+    "full-svg-stroke.xhtml": sized('', drawing('stroke.svg')),
+    "full-svg-symbol.xhtml": sized('', drawing('symbol.svg')),
+    "full-svg-inches.xhtml": sized('', drawing('inches.svg')),
+    "full-svg-typo.xhtml": sized('', drawing('typo.svg')),
+    "full-svg-long.xhtml": sized('', drawing('long.svg')),
+    "small-svg-icon.xhtml": sized('', drawing('icon.svg')),
     # what the image itself says
     "small-pixels.xhtml": sized('img { width: 600px; }'),
     "full-pixels.xhtml": sized('img { width: 900px; }'),
@@ -771,11 +796,12 @@ sizes = {
     "full-elsewhere.xhtml": sized('img { width: 90%; } p:first-child, p + p img { width: 30%; }'),
     "full-states.xhtml": sized('img { width: 90%; } div:hover, div::before { width: 30%; }'),
 }
-build("sizes.epub", dict(sheets, **sizes, **{
+build("sizes.epub", dict(sheets, **sizes, **drawings, **{
     "map.png": png(1200, 1800),
     "content.opf": opf("3.0", [("p%d" % i, name, "application/xhtml+xml")
                                for i, name in enumerate(sizes)]
                        + [("css%d" % i, name, "text/css") for i, name in enumerate(sheets)]
+                       + [("svg%d" % i, name, "image/svg+xml") for i, name in enumerate(drawings)]
                        + [("img", "map.png", "image/png")], ["p%d" % i for i in range(len(sizes))]),
 }))
 

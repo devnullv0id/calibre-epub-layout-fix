@@ -88,6 +88,7 @@ def test_fixtures(workdir):
 
     z = zipfile.ZipFile(os.path.join(out, 'badimg.epub'))
     check('badimg', '<svg' not in page(z, 'p1.xhtml'), 'unreadable image left untouched')
+    check('badimg', '<svg' not in page(z, 'p2.xhtml'), 'SVG that names no size left untouched')
 
     z = zipfile.ZipFile(os.path.join(out, 'svgnone.epub'))
     t = page(z, 'p1.xhtml')
@@ -554,7 +555,8 @@ def test_sizes(workdir):
     pages = [n for n in z.namelist() if n.endswith('.xhtml')]
     for name in pages:
         if name.startswith('full-'):
-            check('sizes', '<svg' in page(z, name), '%s is rebuilt: %s' % (name, why[name]))
+            check('sizes', 'viewBox="0 0 1200 1800"' in page(z, name),
+                  '%s is rebuilt: %s' % (name, why[name]))
         else:
             category = 'too-narrow' if name.startswith('small-') else 'unreadable-css'
             check('sizes', z.read(name) == original(workdir, 'sizes', name)
@@ -563,8 +565,8 @@ def test_sizes(workdir):
 
     res, z = fixed(workdir, 'sizes', min_width_percent=0.0)
     left = [n for n in pages if '<svg' not in page(z, n)]
-    check('sizes', left == ['small-hidden.xhtml'],
-          'from 0%% on no image is too small, only one that is hidden stays: %s' % left)
+    check('sizes', left == ['small-svg-icon.xhtml', 'small-hidden.xhtml'],
+          'from 0%% on only a hidden image stays, and one that is small by itself: %s' % left)
 
 
 # ----------------------------------------------------------------------------------

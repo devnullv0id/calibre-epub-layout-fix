@@ -85,21 +85,17 @@ def image_size(data):
     if not data or len(data) < 24:
         return None
 
-    # SVG is text; prefer viewBox because it is always in user units
+    # SVG is text; its width and height are what a browser goes by, and the viewBox has to do for
+    # files that have none or only a share of the page
     head = data[:2048].decode('utf-8', 'replace')
     if re.search(r'<svg\b', head, re.I | re.S):
-        m = re.search(r'viewBox\s*=\s*["\']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)',
-                      head, re.I | re.S)
-        if m:
-            w, h = int(round(float(m.group(1)))), int(round(float(m.group(2))))
-            if w > 0 and h > 0:
-                return w, h
-        mw = re.search(r'\bwidth\s*=\s*["\']\s*([\d.]+)', head, re.I)
-        mh = re.search(r'\bheight\s*=\s*["\']\s*([\d.]+)', head, re.I)
-        if mw and mh:
-            w, h = int(round(float(mw.group(1)))), int(round(float(mh.group(1))))
-            if w > 0 and h > 0:
-                return w, h
+        text = data[:10000].decode('utf-8', 'replace')         # up to the end of the tag at least
+        svg = next((el.attributes for el in find_elements(text) if el.tag == 'svg'), {})
+        box = re.split(r'[\s,]+', svg.get('viewbox', '').strip())
+        for size in ([svg.get('width', '').strip(), svg.get('height', '').strip()], box[2:]):
+            dims = tuple(round(_pixels(v) or _pixels(v + 'px') or 0) for v in size)
+            if len(dims) == 2 and min(dims) > 0:
+                return dims
         return None
 
     if data[:8] == b'\x89PNG\r\n\x1a\n':
