@@ -256,6 +256,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `--no-check-book` on the command line. A book is saved even if nothing else was wrong with it.
   What is left is listed in the summary. What is corrected:
   - wrong file types in the manifest
+  - names of files and ids that some readers cannot handle, and ids that a page has twice
   - links that differ from the file in upper and lower case, and links to files or places that do not
     exist
   - references to an `id` that is not there

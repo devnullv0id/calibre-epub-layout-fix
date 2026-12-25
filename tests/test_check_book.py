@@ -49,7 +49,7 @@ def content(path):
 def links(path):
     """What the links of a book say, each with what there is to read where it leads."""
     trees = {name: ET.fromstring(data) for name, data in content(path).items()
-             if name.endswith(('.xhtml', '.ncx'))}
+             if name.endswith(('.xhtml', '.html', '.xml', '.ncx'))}
     found = []
     for name, root in trees.items():
         for el in root.iter():
@@ -134,6 +134,76 @@ def dead_links(tmp):
             '</package>', '  <guide><reference type="toc" href="gone.xhtml" title="Contents"/>'
             '<reference type="text" href="p2.xhtml#gone" title="Start"/></guide>\n</package>')})
     return shutil.move(built, os.path.join(tmp, 'deadlinks.epub'))
+
+
+def awkward(tmp):
+    """A book with files and ids whose names are not as they should be. The page map names some of
+    them, and calibre would not change it along with them."""
+    from make_fixtures import CSS, build, epub_page, opf, page, png
+    built = build('awkward.epub', {
+        'style.css': CSS + '#\\31 a { color: red }\n#twice { color: green }\n'
+                           '.map { background: url("Karte%20%C3%BC.png") }\n',
+        'Karte \xfc.png': png(300, 200),
+        'Karte_u.png': png(200, 300),
+        'map.xml': '<page-map xmlns="http://www.idpf.org/2007/opf">'
+                   '<page name="1" href="part%20three.xhtml#3c"/></page-map>',
+        'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
+                               '  <li><a href="part%20one.xhtml#1a">One</a></li>\n'
+                               '  <li><a href="two.xml#2%C3%BC">Two</a></li>\n'
+                               '  <li><a href="part%20three.xhtml#3c">Three</a></li>\n'
+                               '  <li><a href="four.html">Four</a></li>\n</ol></nav>'),
+        'part one.xhtml': page('<h1 id="1a">One</h1>\n<p class="map">Two maps: '
+                               '<img src="Karte%20%C3%BC.png" alt="a"/> '
+                               '<img src="Karte_u.png" alt="b"/></p>\n'
+                               '<p id="twice">Both are</p>\n<p id="twice">green.</p>'),
+        'two.xml': page('<p>As in <a href="part%20one.xhtml#1a">one</a>.</p>\n'
+                        '<p id="same">Alike,</p>\n<p id="same">but not in green.</p>\n'
+                        '<p id="2\xfc">See <a href="#same">above</a>.</p>'),
+        'part three.xhtml': page('<p id="3c">Three.</p>'),
+        'four.html': page('<p>Four.</p>'),
+        'The book.opf': opf('3.0', [('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
+                                   ('p1', 'part%20one.xhtml', 'application/xhtml+xml'),
+                                   ('p2', 'two.xml', 'application/xhtml+xml'),
+                                   ('p3', 'part%20three.xhtml', 'application/xhtml+xml'),
+                                   ('p4', 'four.html', 'text/html'),
+                                   ('css', 'style.css', 'text/css'),
+                                   ('map', 'map.xml', 'application/oebps-page-map+xml'),
+                                   ('a', 'Karte%20%C3%BC.png', 'image/png'),
+                                   ('a', 'Karte_u.png', 'image/png')], ['p1', 'p2', 'p3', 'p4'])})
+    return shutil.move(built, os.path.join(tmp, 'awkward.epub'))
+
+
+def check_names(tmp):
+    print('\n=== names of files and ids ===')
+    from make_fixtures import png
+    book = awkward(tmp)
+    before, led_to = findings(book), links(book)
+    check('before', before == {'EscapedName': 4, 'MimetypeMismatch': 2, 'BadSpineMime': 1,
+                               'InvalidId': 3, 'DuplicateId': 3, 'BadDestinationFragment': 1,
+                               'Unmanifested': 1},
+          'names that are not as they should be: %s' % dict(before))
+    res = process(book)
+    after, files = findings(book), content(book)
+    check('names', not res['error'] and after == {'EscapedName': 1, 'InvalidId': 1, 'DuplicateId': 2,
+                                                  'Unmanifested': 1},
+          'only some are left: %s, %s' % (dict(after), res['error'] or res['steps']))
+    check('names', b'part%20three.xhtml#3c' in files['map.xml'] and 'part three.xhtml' in files
+          and b'id="3c"' in files['part three.xhtml'], 'what the page map names keeps its name')
+    check('names', files['part_one.xhtml'].count(b'id="twice"') == 2,
+          'and so do two elements that look as they do because of their id')
+    check('names', files['The_book.opf'].count(b' id="a"') == 2, 'and two entries of the manifest')
+    check('names', links(book) == led_to, 'every link leads where it did: %s' % links(book))
+    check('names', 'two.xhtml' in files and 'four.html' in files
+          and b'href="four.html" media-type="application/xhtml+xml"' in files['The_book.opf'],
+          'a page is named like one, or its entry says that it is one: %s' % sorted(files))
+
+    page, css = files['part_one.xhtml'].decode(), files['style.css'].decode()
+    shown = [files.get(src) for src in re.findall(r'<img src="([^"]*)"', page)]
+    check('names', shown == [png(300, 200), png(200, 300)], 'the page shows the pictures it did')
+    url = re.search(r'url\("?([^")]*)', css).group(1)
+    check('names', files.get(url) == png(300, 200), 'and so does the stylesheet: %s' % url)
+    red = re.search(r'#(\S+) *\{\s*color: red', css).group(1)
+    check('names', '<h1 id="%s">' % red in page, 'which means the same heading: %s' % red)
 
 
 def check_dead_links(tmp):
@@ -246,6 +316,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix='eplfcheck')
     try:
         check_corrections(tmp)
+        check_names(tmp)
         check_dead_links(tmp)
         check_off(tmp)
         check_failing(tmp)

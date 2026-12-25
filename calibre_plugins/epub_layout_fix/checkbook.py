@@ -8,6 +8,9 @@ Everything else is left as it is and named in the result.
 
 from __future__ import annotations
 
+import html
+import posixpath
+import re
 from collections import Counter
 
 __license__ = 'GPL v3'
@@ -19,15 +22,98 @@ def _as_calibre(container, errors):
         error(container)
 
 
+def _elsewhere(container):
+    """The text of everything that can name a file or a place without calibre looking for it there,
+    such as scripts, page maps, drawings and what goes with a recording. If calibre changes a name,
+    it is still the old one there."""
+    from calibre.ebooks.oeb.base import NCX_MIME, OEB_DOCS, OEB_STYLES, urlunquote
+    from calibre.ebooks.oeb.polish.utils import OEB_FONTS
+
+    texts, scripts = [], []
+    for name, mime in container.mime_map.items():
+        if mime in OEB_DOCS:
+            texts += container.parsed(name).xpath(
+                '//@srcset|//@usemap|//@*[starts-with(name(), "data-")]'
+                '|//@*[name() != "style" and contains(., "url(")]')
+            scripts += container.parsed(name).xpath('//*[local-name()="script"]/text()')
+        elif not (name == container.opf_name or name.startswith('META-INF/') or mime == NCX_MIME
+                  or mime in OEB_STYLES or mime in OEB_FONTS
+                  or mime.startswith(('image/', 'audio/', 'video/')) and mime != 'image/svg+xml'):
+            text = container.raw_data(name, decode=False).decode('utf-8', 'replace')
+            (scripts if 'script' in mime or 'json' in mime else texts).append(text)
+    # a script has the name of a place in quotes
+    texts += [re.sub('[\'"`]', '#', script) for script in scripts]
+    return urlunquote(html.unescape('\n'.join(texts)))
+
+
+def _rename(container, names):
+    """Rename files, all at once, but for those that would still have the old name elsewhere."""
+    from calibre.ebooks.oeb.polish.replace import rename_files
+
+    elsewhere = _elsewhere(container).lower()
+    taken, renamed = {name.lower() for name in container.name_path_map}, {}
+    for old, new in names.items():
+        if posixpath.basename(old).lower() in elsewhere:
+            continue
+        (stem, ext), number = posixpath.splitext(new), 0
+        while new.lower() in taken:
+            number += 1
+            new = '%s_%d%s' % (stem, number, ext)
+        taken.add(new.lower())
+        renamed[old] = new
+    if renamed:
+        rename_files(container, renamed)
+    return bool(renamed)
+
+
+def _file_names(container, errors):
+    return _rename(container, {e.name: e.sname for e in errors})
+
+
 def _file_types(container, errors):
     """The type in the manifest goes by the name of the file. If a picture really is of the type that
-    is there, it is the name that is wrong."""
+    is there, it is the name that is wrong. So it is if a page has a name that no page has."""
+    from calibre.ebooks.oeb.base import OEB_DOCS
     from calibre.utils.imghdr import what
 
-    wrong = [e for e in errors if e.change_ext_to is None and e.opf_mt != 'image/%s' % what(
-        None, container.raw_data(e.file_name, decode=False))]
+    wrong, pages = [], {}
+    for error in errors:
+        if error.change_ext_to and error.ext_mt not in OEB_DOCS:
+            pages[error.file_name] = posixpath.splitext(error.file_name)[0] + '.xhtml'
+        elif error.opf_mt != 'image/%s' % what(
+                None, container.raw_data(error.file_name, decode=False)):
+            error.change_ext_to = None
+            wrong.append(error)
     _as_calibre(container, wrong)
-    return bool(wrong)
+    return bool(pages) and _rename(container, pages) or bool(wrong)
+
+
+def _valid_ids(container, errors):
+    """calibre 6.7 does not change an id in the stylesheets, so there it stays as it is. In the
+    package file calibre changes it without most of what refers to it."""
+    elsewhere = _elsewhere(container)
+    ids = [e for e in errors if hasattr(e, 'fix_batch') and e.name != container.opf_name
+           and not re.search('#%s(?![\\w:.-])' % re.escape(e.invalid_id), elsewhere)]
+    return bool(ids) and ids[0].fix_batch(container, ids)
+
+
+def _double_ids(container, errors):
+    """A link leads to the first element with the id, so the others can do without. If a stylesheet
+    uses it, they all look as they do because of it. And an entry of the manifest or of ``toc.ncx``
+    has to have one."""
+    from calibre.ebooks.oeb.base import OEB_DOCS, OEB_STYLES
+
+    styles = []
+    for name, mime in container.mime_map.items():
+        if mime in OEB_STYLES:
+            styles.append(container.raw_data(name))
+        elif mime in OEB_DOCS:
+            styles += container.parsed(name).xpath('//*[local-name()="style"]/text()')
+    styles = '\n'.join(styles)
+    ids = [e for e in errors if container.mime_map[e.name] in OEB_DOCS
+           and not re.search('#%s(?![\\w-])' % re.escape(e.duplicate_id), styles)]
+    _as_calibre(container, ids)
+    return bool(ids)
 
 
 def _missing_places(container, errors):
@@ -136,6 +222,9 @@ CORRECTIONS = {
     'CaseMismatch': _as_calibre,
     'DanglingIdReference': _as_calibre,
     'DanglingLink': _missing_files,
+    'DuplicateId': _double_ids,
+    'EscapedName': _file_names,
+    'InvalidId': _valid_ids,
     'MimetypeMismatch': _file_types,
     'MissingNCXRef': _as_calibre,
     'NookCover': _as_calibre,
@@ -144,14 +233,16 @@ CORRECTIONS = {
 
 def _checks():
     """What Check book looks at, but for the stylesheets: it needs a browser for them, which there is
-    only in the main thread of calibre."""
+    only in the main thread of calibre.
+
+    The links come before the ids, as calibre changes an id only in links that have it as it is."""
     from calibre.ebooks.oeb.polish.check.fonts import check_fonts
     from calibre.ebooks.oeb.polish.check.links import (check_link_destinations, check_links,
                                                        check_mimetypes)
     from calibre.ebooks.oeb.polish.check.opf import check_opf
     from calibre.ebooks.oeb.polish.check.parsing import check_filenames, check_ids, check_markup
-    return (check_links, check_opf, check_mimetypes, check_filenames, check_ids,
-            check_link_destinations, check_fonts, check_markup)
+    return (check_links, check_opf, check_mimetypes, check_filenames, check_link_destinations,
+            check_ids, check_fonts, check_markup)
 
 
 def _text(container):

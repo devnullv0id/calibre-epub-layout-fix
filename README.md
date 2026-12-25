@@ -68,7 +68,10 @@ would end up black on black; it is treated like any other page.
 few books come out of that without a finding. Those that can be corrected without changing how the
 book looks are corrected after the layout fixes:
 
-- a file type in the manifest that is not that of the file
+- a file type in the manifest that is not that of the file, or a page whose name says it is none
+- file names and ids that some readers cannot handle, such as `Chapter 1.xhtml` or `id="1a"`, along
+  with everything that refers to them. If a script, a page map or a recording does, they stay
+- an `id` that is on a page twice, unless a stylesheet uses it
 - links and pictures that differ from the name of the file in upper and lower case
 - links to files that the book does not have, also in `toc.ncx` and the guide, and links to places
   that are not on the page: those lead to the top of the page then, as they do in a reader anyway
