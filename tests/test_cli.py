@@ -87,6 +87,16 @@ def check_usage():
         code, out = run(args)
         check('usage', code == 2, '%s is refused (got %s)' % (why, code))
 
+    # neither x nor the books exist, so again it is the complaint that matters
+    for option, args in (('--search', ['--library', 'x', '--ids', '1', '--search', 'a']),
+                         ('--search', ['--search', 'a', 'b.epub']),
+                         ('--all', ['--all', 'b.epub']),
+                         ('--from-format', ['--library', 'x', '--all', '--from-format', 'azw3']),
+                         ('--from-format', ['--convert', '--from-format', 'azw3', 'b.azw3'])):
+        code, out = run(args)
+        check('usage', code == 2 and option in out.splitlines()[-1],
+              '%s: %s' % (' '.join(args), out.splitlines()[-1]))
+
     # values the engine would otherwise take at face value
     for bad in ('-1', '101', 'nan', 'inf'):
         code, out = run(['--report', '--min-width', bad, 'b.epub'])

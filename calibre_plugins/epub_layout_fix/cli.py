@@ -113,11 +113,12 @@ def build_parser():
                                'work on books in a calibre library. Close calibre first: it '
                                'keeps the library in memory and will not see these changes.')
     lib.add_argument('--library', metavar='PATH', help='path to the calibre library folder')
-    lib.add_argument('--search', metavar='QUERY',
-                     help='a calibre search expression selecting the books')
-    lib.add_argument('--ids', metavar='LIST', help='comma-separated book ids')
-    lib.add_argument('--all', action='store_true', dest='all_books',
-                     help='every book in the library')
+    ex = lib.add_mutually_exclusive_group()
+    ex.add_argument('--search', metavar='QUERY',
+                    help='a calibre search expression selecting the books')
+    ex.add_argument('--ids', metavar='LIST', help='comma-separated book ids')
+    ex.add_argument('--all', action='store_true', dest='all_books',
+                    help='every book in the library')
 
     out = p.add_argument_group('output')
     out.add_argument('--output-dir', metavar='DIR',
@@ -733,6 +734,10 @@ def main(argv=None, out=None):
         parser.error('nothing to do: name some files, or a --library')
     if opts.library and not (opts.ids or opts.search or opts.all_books):
         parser.error('--library needs one of --ids, --search or --all')
+    if not opts.library and (opts.ids or opts.search or opts.all_books or opts.from_format):
+        parser.error('--ids, --search, --all and --from-format only apply to a --library')
+    if opts.from_format and not opts.convert:
+        parser.error('--from-format only applies to a conversion, so it needs --convert')
     if opts.output_dir and opts.library:
         parser.error('--output-dir only applies to files, not to a library')
     if opts.backup and opts.output_dir:
