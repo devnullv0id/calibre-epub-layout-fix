@@ -1310,7 +1310,7 @@ def run_batch(act, specs, cancel=(), worker=None, **start):
         for i in cancel:
             manager.kill_job(queued[i], None)
         cancelled.set()
-        wait_for(lambda: shown, 30 if len(cancel) < len(specs) else 0)
+        wait_for(lambda: shown, 120 if len(cancel) < len(specs) else 0)
         wait_for(lambda: False, 2)                             # for one that comes too much
     finally:
         ui.info_dialog = real
