@@ -33,9 +33,9 @@ class _PluginWidget(Widget):
     ``Widget`` normally maps ``opt_*`` attributes onto conversion options. We pass no options and
     override the three hooks calibre calls, so the panel behaves correctly in the conversion
     window without pretending to be a conversion option group.
-    """
 
-    COMMIT_NAME = None
+    calibre insists on a ``COMMIT_NAME`` for every panel, although we store nothing under it.
+    """
 
     def __init__(self, parent):
         Widget.__init__(self, parent, [])
@@ -91,6 +91,7 @@ class _PluginWidget(Widget):
 class LayoutFixWidget(_PluginWidget):
     """The image and cover repairs."""
 
+    COMMIT_NAME = 'epub_layout_fix'
     TITLE = _('Layout fixes')
     ICON = 'format-fill-color.png'
     HELP = _('Repair full-page images and covers so they fit the screen')
@@ -286,6 +287,7 @@ class PolishWidget(_PluginWidget):
     opens matching what Polish book would already do.
     """
 
+    COMMIT_NAME = 'epub_layout_fix_polish'
     TITLE = _('Polish')
     ICON = 'polish.png'
     HELP = _('Run calibre\'s polishing operations before the layout fixes')
@@ -373,6 +375,7 @@ class AutomationWidget(_PluginWidget):
     user started by hand, so it has no place in the conversion window.
     """
 
+    COMMIT_NAME = 'epub_layout_fix_automatic'
     TITLE = _('Automatic')
     ICON = 'sync.png'
     HELP = _('Convert and fix books as they are added to the library')

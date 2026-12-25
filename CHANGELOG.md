@@ -154,6 +154,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   What you had set under *Preferences → Conversion*, such as margins or extra CSS, had no effect.
 - A dry run was listed as *Finished* in calibre's list of jobs like any other. It says *Dry run -
   discarded* now, as it was meant to.
+- None of the plugin's windows opened with the calibre packages of Linux distributions.
+- The plugin claimed to work with calibre 5.0, but its windows need 6.7. Older versions refuse to
+  install it now.
 
 ### Added
 

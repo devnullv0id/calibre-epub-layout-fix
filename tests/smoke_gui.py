@@ -127,6 +127,14 @@ def main():
         assert isinstance(config.auto_settings()['enabled'], bool)
     check('AutomationWidget builds and commits', build_automation_panel)
 
+    def panels_have_a_name():
+        """calibre asserts it of every panel it builds. Its own packages run without asserts, those
+        of Linux distributions with them, and there no window with our panels could open."""
+        names = [w.COMMIT_NAME for w in (panel.LayoutFixWidget, panel.PolishWidget,
+                                         panel.AutomationWidget)]
+        assert all(names) and len(set(names)) == 3, names
+    check('every panel has a name of its own', panels_have_a_name)
+
     def build_dialog():
         d = dialog.FixOnlyDialog(None)
         assert d.categories.count() == 2, 'expected two categories'

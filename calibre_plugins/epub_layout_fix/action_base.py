@@ -13,7 +13,7 @@ __license__ = 'GPL v3'
 
 PLUGIN_VERSION = (0, 2, 0)
 PLUGIN_AUTHOR = 'devnullv0id'
-MIN_CALIBRE = (5, 0, 0)
+MIN_CALIBRE = (6, 7, 0)
 
 
 class _Base(InterfaceActionBase):

@@ -33,7 +33,7 @@ recent green run — under Actions on
 [Forgejo](https://code.private-home-network.de/devnullv0id/calibre-epub-layout-fix/actions) — which
 can be ahead of the last release.
 
-**Requirements:** calibre 5.0 or newer (developed against 9.12.0), plus the
+**Requirements:** calibre 6.7 or newer (developed against 9.12.0), plus the
 [KFX Input](https://www.mobileread.com/forums/showthread.php?t=291290) plugin if you want to
 convert from KFX. Building from source is in [DEVELOPING.md](DEVELOPING.md).
 
