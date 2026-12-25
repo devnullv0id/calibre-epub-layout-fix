@@ -256,6 +256,17 @@ def test_links(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_svg(workdir):
+    print('\n=== SVG pages ===')
+    res, z = fixed(workdir, 'svgquotes')
+    sv = ET.fromstring(page(z, 'p1.xhtml')).find('.//' + SVG + 'svg')
+    check('svgquotes', sv.get('preserveAspectRatio') == 'xMidYMid meet',
+          'single quotes do not hide a stretched SVG: %s' % sv.get('preserveAspectRatio'))
+    check('svgquotes', res.changed and res.svg_repaired == 1,
+          'the report says what happened: %s' % res.summary())
+
+
+# ----------------------------------------------------------------------------------
 #: Ground truth from the verified PowerShell run over the same 21 books.
 PARITY_EXPECTED = {
     'image_pages': 56,
@@ -339,6 +350,7 @@ def main():
     try:
         test_fixtures(workdir)
         test_links(workdir)
+        test_svg(workdir)
         if reference and os.path.isdir(reference):
             test_parity(workdir, reference)
         else:

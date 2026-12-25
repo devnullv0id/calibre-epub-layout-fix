@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keeps its `id` or `name` now, along with its class, language and style.
 - Removing the only entry of the landmarks list left an empty `<ol>` behind, which is not valid in
   a navigation document. The list goes with its last entry now.
+- A stretched SVG page with `preserveAspectRatio='none'` in single quotes was listed as repaired in
+  the report but left as it was.
 - Working links were removed as dead when the file name contained `&`, which a link has to spell
   `&amp;`, or when link and file name differed only in case or in how an accent is composed. Links
   are now decoded before the file is looked up, and such a difference no longer counts as missing.

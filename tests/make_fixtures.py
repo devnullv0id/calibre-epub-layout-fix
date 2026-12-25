@@ -367,6 +367,15 @@ build("onlylandmark.epub", {
                                ("css", "style.css", "text/css")], ["p1"]),
 })
 
+# ---- 15. a stretched SVG page whose attributes are in single quotes ----
+build("svgquotes.epub", {
+    "map.png": png(1200, 1800),
+    "p1.xhtml": stretched.replace('viewBox="0 0 1200 1800" preserveAspectRatio="none"',
+                                  "viewBox='0 0 1200 1800' preserveAspectRatio='none'"),
+    "content.opf": opf("3.0", [("p1", "p1.xhtml", "application/xhtml+xml"),
+                               ("img", "map.png", "image/png")], ["p1"]),
+})
+
 for f in sorted(os.listdir(OUT)):
     print("  built", f)
 print("fixtures ->", OUT)

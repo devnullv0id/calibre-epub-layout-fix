@@ -922,9 +922,9 @@ def repair_stretched_svg(text):
     """
     def sub(m):
         tag = m.group(0)
-        if not re.search(r'viewBox\s*=\s*"', tag, re.I):
+        if not re.search(r'viewBox\s*=\s*["\']', tag, re.I):
             return tag
-        return re.sub(r'preserveAspectRatio\s*=\s*"\s*none\s*"',
+        return re.sub(r'preserveAspectRatio\s*=\s*(["\'])\s*none\s*\1',
                       'preserveAspectRatio="xMidYMid meet"', tag, flags=re.I)
     out = re.sub(r'<svg\b[^>]*>', sub, text)
     return out, out != text
