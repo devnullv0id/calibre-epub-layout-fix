@@ -180,7 +180,7 @@ book, the second fetches remote URLs. Neither belongs in something that fires un
 | Letterbox colour | `#000000` | Any hex colour |
 | Target EPUB version | EPUB 3 | EPUB 3 upgrades book internals first; EPUB 2 leaves the version alone |
 | Correct the errors that Check book finds | on | Runs after the layout fixes and does not change how the book looks |
-| Polish | calibre's own settings | calibre's polish operations, run before the layout fixes |
+| Polish | calibre's own settings | calibre's polish operations, run before the layout fixes. Unused CSS and images are removed after them |
 | Beautify all files | off | Pretty-print the book's source after the layout fixes, cosmetic only |
 | Dry run | off | Do all the work, then discard the result instead of saving it |
 | Fix books automatically | off | Repair books as they are added to the library |

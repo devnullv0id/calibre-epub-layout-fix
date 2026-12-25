@@ -170,8 +170,12 @@ def text_of(path):
     return out
 
 
-def assert_sound(group, label, original, path, changed_entries, anchors_kept=True):
-    """Everything that must be true of a rebuilt book, whatever the settings were."""
+def assert_sound(group, label, original, path, changed_entries, anchors_kept=True, unused=()):
+    """Everything that must be true of a rebuilt book, whatever the settings were.
+
+    ``unused`` are the kinds of file a stage was told to remove once no page needs them. That none
+    does is what the check for dangling references says.
+    """
     with fixer.open_epub(path) as z:
         infos = [i for i in z.infolist() if not i.filename.endswith('/')]
         first = z.infolist()[0]
@@ -195,9 +199,10 @@ def assert_sound(group, label, original, path, changed_entries, anchors_kept=Tru
     for n, e in malformed.items():
         check(group, old.get(n) == new[n], '%s: %s not well-formed: %s' % (label, n, e))
 
-    check(group, set(old) == set(new),
+    lost = {n for n in set(old) - set(new) if not n.endswith(tuple(unused))}
+    check(group, not lost and set(new) <= set(old),
           '%s: entry set unchanged (lost %s, gained %s)'
-          % (label, sorted(set(old) - set(new))[:3], sorted(set(new) - set(old))[:3]))
+          % (label, sorted(lost)[:3], sorted(set(new) - set(old))[:3]))
 
     if changed_entries is not None:
         surprises = [n for n in set(old) & set(new)
@@ -470,7 +475,8 @@ def run_pipeline_matrix(book, workdir):
 
         # a converted book is a different archive, so only the in-place runs can be compared
         assert_sound('pipeline', '%s/%s' % (name, label), book if not converting else work,
-                     work, None)
+                     work, None,
+                     unused=['.css'] if (kw['polish_ops'] or {}).get('remove_unused_css') else ())
         note('%-14s EPUB %-4s %s' % (label, version,
                                      ', '.join('%s=%s' % (k, res[k]) for k in
                                                ('image_pages', 'svg_repaired', 'cover_fixed',

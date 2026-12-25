@@ -292,7 +292,8 @@ class PolishWidget(_PluginWidget):
         self.enabled = QCheckBox(_('Polish the book before applying the layout fixes'))
         self.enabled.setToolTip(_(
             'Polishing runs first so the layout fixes always have the final say on the pages '
-            'they own.'))
+            'they own. Only unused CSS and images are removed after them, because a rebuilt page '
+            'leaves some behind.'))
         layout.addWidget(self.enabled)
 
         self.ops_box = QGroupBox(_('Operations'))

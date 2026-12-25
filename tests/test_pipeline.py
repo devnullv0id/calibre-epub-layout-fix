@@ -116,6 +116,19 @@ def test_polish_twice(workdir):
                   '%s, %s: %s' % (name, option, '\n'.join(difflib.unified_diff(
                       after[0].splitlines(True), after[1].splitlines(True), n=0)) or 'same page'))
 
+    # a rebuilt page needs no CSS and no other page may use what was there for it alone
+    unused = {'remove_unused_css': True, 'remove_unused_images': True}
+    for name in ('anchors', 'linknames', 'webpsvg'):
+        for check_book in (False, True):
+            book = os.path.join(workdir, name + '-unused.epub')
+            shutil.copy(os.path.join(HERE, 'fixtures', name + '.epub'), book)
+            runs = [jobs.process_book(book, current_settings(), unused, '3', check_book=check_book)
+                    for _run in range(2)]
+            check('twice', runs[0]['changed'] and not jobs.worth_saving(runs[1])
+                  and not runs[1]['error'],
+                  '%s, unused CSS and images, check_book=%s: the second run changes nothing: %s'
+                  % (name, check_book, [(r['changed'], r['rewritten_by']) for r in runs]))
+
     # beautify formats these pages in the same run, and a cover is known for a repaired one after it
     for name in ('cover', 'imgcover'):
         book = os.path.join(workdir, name + '-beautified.epub')

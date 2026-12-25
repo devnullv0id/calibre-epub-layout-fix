@@ -23,6 +23,10 @@ __license__ = 'GPL v3'
 SOURCE_PREFERENCE = ('KFX', 'AZW3', 'MOBI', 'AZW', 'EPUB', 'KEPUB', 'DOCX', 'FB2', 'PDF')
 
 
+#: The polish operations that have to wait for the layout fix. The pages it rebuilds need none of the
+#: CSS that was there for them, and what is found unused by the next run would save the book again.
+POLISH_LAST = frozenset({'remove_unused_css', 'remove_unused_images'})
+
 #: The time in the OPF of an EPUB 3 at which it was packed
 _PACKED_AT_RE = re.compile(rb'(?<=property="dcterms:modified")[^<]*')
 
@@ -352,6 +356,7 @@ def process_book(path, settings, polish_ops=None, target_version='3',
                  convert_from=None, recommendations=None, log=None, progress=None,
                  beautify=False, prefix='', abort=None, check_book=False):
     """The whole pipeline for one file: convert -> polish -> upgrade -> fix -> check -> beautify.
+    What polish finds unused is removed just before beautify.
 
     ``progress(fraction, message)`` is called as each stage starts, so the job list shows what
     is actually happening rather than a single "Starting ..." for the whole run. That is also
@@ -377,10 +382,12 @@ def process_book(path, settings, polish_ops=None, target_version='3',
                 return as_dict(path, steps, None, 'conversion failed: %s' % msg)
             rewritten_by.append('convert')
 
+        polished = True
         if polish_ops:
             step(0.55, _('Polishing'))
-            ok, msg, changed = run_polish(path, polish_ops, log)
-            steps.append(('polish', ok, msg))
+            polished, msg, changed = run_polish(
+                path, {k: on for k, on in polish_ops.items() if k not in POLISH_LAST}, log)
+            steps.append(('polish', polished, msg))
             if changed:
                 rewritten_by.append('polish')
             # a failed polish is not fatal; the layout fixes are still worth applying
@@ -406,10 +413,18 @@ def process_book(path, settings, polish_ops=None, target_version='3',
                 rewritten_by.append('check')
             # a failed correction is not fatal; the layout fixes are still worth saving
 
+        unused = {k: on for k, on in (polish_ops or {}).items() if on and k in POLISH_LAST}
+        if unused and polished and not error:
+            step(0.89, _('Removing what is not used'))
+            ok, msg, changed = run_polish(path, unused, log)
+            steps.append(('polish', ok, msg))
+            if changed and 'polish' not in rewritten_by:
+                rewritten_by.append('polish')
+
         if beautify and not error:
             # last, or the pages the fix has written would be left for the next run to format, which
             # would save every repaired book once more
-            step(0.9, _('Beautifying all files'))
+            step(0.92, _('Beautifying all files'))
             ok, msg, changed = beautify_book(path, log)
             steps.append(('beautify', ok, msg))
             if changed:
