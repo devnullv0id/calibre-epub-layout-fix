@@ -40,6 +40,7 @@ on one it cannot find, or on the deprecated v3. So GitHub keeps the action and F
 
 ```
 python tests/test_fixer.py [reference-books]      # engine: fixtures, reference books, idempotency
+python tests/test_stylesheet.py                   # corrections of stylesheets, text in and text out
 python tests/test_matrix.py [book ...]            # every setting x every book, engine only
 calibre-debug tests/test_matrix.py [book ...]     # ... plus the pipeline and settings plumbing
 calibre-debug tests/smoke_gui.py                  # Qt widgets, offscreen
@@ -80,6 +81,7 @@ read back through `config` is the one the engine receives.
 |---|---|
 | `fixer.py` | The engine. No calibre or Qt imports, so it is testable on its own |
 | `checkbook.py` | The corrections of what calibre's Check book finds |
+| `stylesheet.py` | Those for the text of a stylesheet. No calibre or Qt imports either |
 | `jobs.py` | Worker entry points; runs on calibre's job thread, conversions in a process of their own; never touches the GUI |
 | `ui.py` | The four `InterfaceAction`s and the job plumbing |
 | `cli.py` | The command line, reached through `Plugin.cli_main` |

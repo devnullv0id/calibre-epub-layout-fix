@@ -268,15 +268,52 @@ def _missing_places(container, errors):
 _LOADS_A_FILE = frozenset({'link', 'img', 'image', 'source', 'track', 'embed', 'iframe'})
 
 
+def _change_styles(container, name, change):
+    """Let ``change(css)`` work on a stylesheet, or on those in a page. -> whether anything changed"""
+    from calibre.ebooks.oeb.base import OEB_DOCS, OEB_STYLES
+    from calibre.ebooks.oeb.polish.utils import extract
+
+    changed = False
+    if container.mime_map[name] in OEB_STYLES:
+        try:
+            css = container.raw_data(name, decode=False).decode('utf-8')
+        except UnicodeDecodeError:
+            return False
+        new = change(css)
+        if new != css:
+            with container.open(name, 'wb') as f:
+                f.write(new.encode('utf-8'))
+            changed = True
+    elif container.mime_map[name] in OEB_DOCS:
+        for el in container.parsed(name).xpath('//*[local-name()="style" and text()]'):
+            new = change(el.text)
+            if new != el.text:
+                el.text = new
+                if not new.strip():
+                    extract(el)
+                changed = True
+        for el in container.parsed(name).xpath('//*[@style]'):
+            css = 'a{%s}' % el.get('style')
+            new = change(css)
+            if new != css:
+                el.set('style', new[2:-1])
+                if not new:
+                    del el.attrib['style']
+                changed = True
+        if changed:
+            container.dirty(name)
+    return changed
+
+
 def _missing_files(container, errors):
     """A page does without the file, and a list without the entry.
 
-    calibre's own correction covers neither ``toc.ncx`` nor the guide. It does cover the stylesheets,
-    but it takes a missing font out of a list of fonts in a way that makes the whole list invalid. So
-    they are left alone.
+    calibre's own correction covers neither ``toc.ncx`` nor the guide, and it takes a missing font out
+    of a list of fonts in a way that makes the whole list invalid.
     """
     from calibre.ebooks.oeb.base import NCX_MIME, OEB_DOCS, iterlinks
     from calibre.ebooks.oeb.polish.utils import extract
+    from calibre_plugins.epub_layout_fix.stylesheet import without_files
 
     missing = {(e.name, e.target_name) for e in errors}
     done = False
@@ -306,7 +343,18 @@ def _missing_files(container, errors):
         if gone:
             container.dirty(name)
             done = True
+        done = _change_styles(container, name, lambda css: without_files(css, is_missing)) or done
     return done
+
+
+def _no_fonts(container, errors):
+    """What does not even begin like a font can't be shown by any reader, so the book does without it.
+    For calibre a font in the format WOFF is not valid either, but that is only calibre."""
+    none = [e.name for e in errors if container.raw_data(e.name, decode=False)[:4] not in (
+        b'\0\1\0\0', b'OTTO', b'true', b'typ1', b'ttcf', b'wOFF', b'wOF2')]
+    for name in none:
+        container.remove_item(name)
+    return bool(none)
 
 
 def _without_entries(ncx, is_missing):
@@ -491,6 +539,7 @@ CORRECTIONS = {
     'IncorrectCover': _package,
     'IncorrectIdref': _package,
     'IncorrectToc': _package,
+    'InvalidFont': _no_fonts,
     'InvalidId': _valid_ids,
     'MimetypeMismatch': _file_types,
     'MissingHref': _package,

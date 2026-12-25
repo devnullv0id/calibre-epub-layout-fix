@@ -27,6 +27,9 @@ jobs:
       - name: Test the engine
         run: python tests/test_fixer.py
 
+      - name: Test the corrections of stylesheets
+        run: python tests/test_stylesheet.py
+
       - name: Sweep the settings matrix
         run: python tests/test_matrix.py
 

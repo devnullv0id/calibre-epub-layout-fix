@@ -113,7 +113,7 @@ def dead_links(tmp):
            '<pageTarget id="i" value="1" playOrder="0" type="normal"><navLabel><text>1</text>'
            '</navLabel><content src="gone.xhtml#i"/></pageTarget></pageList></ncx>\n')
     built = build('deadlinks.epub', {
-        'style.css': CSS,
+        'style.css': CSS + '.map { background: #ffffff url(gone.png) no-repeat }\n',
         'toc.ncx': ncx,
         'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
                                '  <li><a href="p1.xhtml#gone">One</a></li>\n'
@@ -124,7 +124,9 @@ def dead_links(tmp):
                          '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><image '
                          'xmlns:xlink="http://www.w3.org/1999/xlink" xlink:href="gone.jpg" '
                          'width="9" height="9"/></svg>'),
-        'p2.xhtml': page('<p>Chapter two.</p>\n<p id="two">The end.</p>'),
+        'p2.xhtml': page('<p style="color: red; background: url(gone.png)">Chapter two.</p>\n'
+                         '<p id="two" style="background: url(gone.png)">The end.</p>',
+                         '<style>p { background: url(gone.png) }</style>'),
         'content.opf': opf('3.0', [('nav', 'nav.xhtml', 'application/xhtml+xml', 'nav'),
                                    ('p1', 'p1.xhtml', 'application/xhtml+xml'),
                                    ('p2', 'p2.xhtml', 'application/xhtml+xml'),
@@ -434,9 +436,9 @@ def check_font_names(tmp):
           'every font has another name: %s' % dict(before))
     res = process(book)
     after, now = findings(book), content(book)
-    check('fonts', after == {'FontAliasing': 2, 'InvalidFont': 1, 'DanglingLink': 1},
-          'the file with two names is left, the one that is no font and the one that is not there: '
-          '%s, %s' % (dict(after), res['error'] or res['steps']))
+    check('fonts', after == {'FontAliasing': 2} and 'broken.ttf' not in now,
+          'only the file with two names is left, and the one that is no font is gone: %s, %s'
+          % (dict(after), res['error'] or res['steps']))
     check('fonts', now['sans.ttf'] == files['sans.ttf'] and now['style.css'] == files['style.css'],
           'which is as it was, and so is the stylesheet')
     names = {name: get_all_font_names(now[name + '.ttf']) for name in ('serif', 'bold', 'mono')}
@@ -455,7 +457,7 @@ def check_dead_links(tmp):
     print('\n=== links to what is not there ===')
     book = dead_links(tmp)
     before = findings(book)
-    check('before', before == {'DanglingLink': 7, 'BadDestinationFragment': 6},
+    check('before', before == {'DanglingLink': 11, 'BadDestinationFragment': 6},
           'links to files and to places that do not exist: %s' % dict(before))
     res = process(book)
     after = findings(book)
@@ -471,6 +473,12 @@ def check_dead_links(tmp):
     check('links', 'href="p2.xhtml#two"' in page, 'one that works but is encoded is written plainly')
     check('links', '<a>down</a>' in page and '<img' not in page and '<image' not in page,
           'a link within the page is none any more, and the pictures are gone: %s' % page)
+
+    css, page = content(book)['style.css'].decode(), content(book)['p2.xhtml'].decode()
+    check('links', css.endswith('.map { background: #ffffff no-repeat }\n')
+          and '<p style="color: red">Chapter two' in page and '<p id="two">' in page
+          and '<style' not in page,
+          'nor does a stylesheet load anything that is not there: %s' % page)
 
     ncx = ET.fromstring(content(book)['toc.ncx'])
     entries = [(el.get('id'), el.get('playOrder')) for el in ncx.iter() if el.get('playOrder')]

@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Headless tests for the corrections of stylesheets.
+
+    python tests/test_stylesheet.py
+
+Each is a stylesheet and what has to become of it. Whatever is not corrected has to stay as it was,
+to the last space.
+"""
+
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, 'calibre_plugins', 'epub_layout_fix'))
+
+import stylesheet  # noqa: E402
+
+FAILURES = []
+CHECKS = [0]
+
+
+def check(name, got, wanted, why):
+    CHECKS[0] += 1
+    print(('  PASS  ' if got == wanted else '  FAIL  ') + '%-12s %s' % (name, why))
+    if got != wanted:
+        FAILURES.append('%s: %s\n      %r\n      %r' % (name, why, got, wanted))
+
+
+#: Everything that can keep a parser from seeing where a rule ends
+ODD = ('\ufeff@charset "utf-8";\r\n<!-- /* } */ @namespace epub "http://www.idpf.org/2007/ops";\r\n'
+       '@media screen and (min-width: 1em) { p::after { content: "}" } }\r\n'
+       '.a\\{b, a[href$=".x;"] {color:red;;background:url( a\\)b.png )}\r\n'
+       'p { content: \'\\\'{\'; filter: progid:Some.Thing(a=\'#80\', b=2); *zoom: 1 }\r\n'
+       '@font-face{font-family:A;src:%s}\r\n'
+       '@keyframes x { from { top: 0 } to { top: url("data:image/png;base64,AA==") } }\r\n'
+       '/* the end */ -->\r\n')
+
+
+def check_missing_files():
+    print('\n=== files that are not there ===')
+
+    def without(css):
+        return stylesheet.without_files(css, lambda url: 'gone' in url)
+
+    for before, after, why in (
+            ('@font-face { font-family: A; src: url(gone.woff) format("woff"), url(b.ttf) }',
+             '@font-face { font-family: A; src: url(b.ttf) }',
+             'a font is loaded from the other file'),
+            ('@font-face { src: url( "b.ttf" ), local(X), url(\'gone.ttf\') ; font-family: A }',
+             '@font-face { src: url( "b.ttf" ), local(X) ; font-family: A }',
+             'also if that is the first'),
+            ('@font-face { src: url(gone.eot); src: url(gone.eot?#iefix) format("eot"), url(b.ttf) }',
+             '@font-face { src: url(b.ttf) }', 'or in another list'),
+            ('p { margin: 0 }\n@font-face { font-family: A; src: url(gone.ttf) }\na { margin: 0 }',
+             'p { margin: 0 }\na { margin: 0 }', 'without any, there is no font'),
+            ('/* fonts */\n@font-face { src: url(gone.ttf) }\n/* text */\np { margin: 0 }',
+             '/* fonts */\n/* text */\np { margin: 0 }', 'but the comment stays'),
+            ('@import url("gone.css") print; @import "gone.css";\np { margin: 0 }',
+             '\np { margin: 0 }', 'nothing is imported'),
+            ('\ufeff<!-- @import "gone.css"; p { margin: 0 } -->', '\ufeff<!-- p { margin: 0 } -->',
+             'and what a stylesheet begins with stays'),
+            ('p { background-image: url(gone.png); color: red } a { background: url(gone.png) }',
+             'p { color: red }', 'a declaration goes, and a rule with its last one'),
+            ('p { color: red; background: #fff URL(gone.png) no-repeat !important }',
+             'p { color: red; background: #fff no-repeat !important }',
+             'one with other values stays'),
+            ('p { background: url(gone.png), url(b.png) !important }',
+             'p { background: url(b.png) !important }', 'and so do the other pictures'),
+            ('@media print { p { background: url(gone.png) } a { top: 0 } }',
+             '@media print { a { top: 0 } }', 'inside of a block, too'),
+            ('@media print { p { background: url(gone.png) } } a { top: 0 }', ' a { top: 0 }',
+             'and the block goes with its last rule'),
+            ('p { background: url(g\\6f ne.png) } a { top: 0 }', ' a { top: 0 }',
+             'however it is written'),
+            (ODD % 'url(gone.ttf),url(b.ttf)', ODD % 'url(b.ttf)', 'and nothing else changes')):
+        check('missing', without(before), after, why)
+    for css, why in ((ODD % 'url(b.ttf)', 'if none is missing'),
+                     ('p { background: url(gone.png)', 'if a rule has no end'),
+                     ('p { background: url(gone.png) }}', 'or two'),
+                     ('p { background: url(gone.png) }; a { top: 0 }', 'or something that is none'),
+                     ('p { background: url(gone.png); content: " }', 'if a text has none'),
+                     ('p { background: url(gone.png) } \ufeffa { top: 0 }',
+                      'if it is made of two files'),
+                     ('p { background: url(gone.png); a { top: 0 } }',
+                      'if there are rules in a rule'),
+                     ('/* url(gone.png) */ p { content: "url(gone.png)" }',
+                      'if it only looks like one')):
+        check('missing', without(css), css, 'a stylesheet stays as it is ' + why)
+    for css, why in (('p { top: 0; %s}' % ('/* left: 0; */ ' * 24), 'a lot of comments in a row'),
+                     ('p { top: 0 } %sx' % ('/* a */ ' * 24), 'also with something behind them'),
+                     ('p { content: "%s }' % ('\\201C ' * 9), 'escapes in a text without an end')):
+        start = time.perf_counter()
+        without(css)
+        check('missing', time.perf_counter() - start < 1, True, 'it does not take long: ' + why)
+
+
+def main():
+    check_missing_files()
+    print('\n%d checks, %d failures' % (CHECKS[0], len(FAILURES)))
+    for f in FAILURES:
+        print('   !!', f)
+    return 1 if FAILURES else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
