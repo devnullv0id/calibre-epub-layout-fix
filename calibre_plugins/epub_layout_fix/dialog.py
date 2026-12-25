@@ -124,8 +124,8 @@ def make_convert_dialog(gui, db, book_id, preferred_input=None):
     """calibre's single-book conversion window with our panels appended.
 
     ``calibre.gui2.convert.single.Config`` is internal API, so this is guarded: if calibre ever
-    changes shape the caller falls back to :class:`FixOnlyDialog` plus a normal conversion rather
-    than failing outright.
+    changes shape the caller says that the window is unavailable, and to use *Fix layout...* after
+    a normal conversion, rather than failing outright.
     """
     from calibre.gui2.convert.single import Config, GroupModel
 
