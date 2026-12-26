@@ -104,7 +104,7 @@ UNKNOWN = 'property-no-unknown'
 DOUBLED = 'declaration-block-no-duplicate-properties'
 OVERRIDDEN = 'declaration-block-no-shorthand-property-overrides'
 COLOR, EMPTY = 'color-no-invalid-hex', 'block-no-empty'
-SAME = 'no-duplicate-selectors'
+SAME, ORDER = 'no-duplicate-selectors', 'no-descending-specificity'
 
 #: What the fonts of the book are like
 FONTS = {'a': 'serif', 'b': 'sans-serif', 'old type': 'monospace', 'c italic': 'serif'}
@@ -289,6 +289,51 @@ def check_doubles():
           'what one rule says now counts for the next two')
 
 
+def check_order():
+    print('\n=== the order of the rules ===')
+    for before, after, corrected, why in (
+            ('.a p { top: 0 }\nh1 { top: 0 }\np { top: 1px }\n',
+             'p { top: 1px }\n.a p { top: 0 }\nh1 { top: 0 }\n', {ORDER: 1},
+             'a rule comes before a more specific one'),
+            ('.a p { left: 0 } i { top: 0 } * { top: 1px } p { top: 2px } b { top: 3px }',
+             'p { top: 2px } .a p { left: 0 } i { top: 0 } * { top: 1px } b { top: 3px }',
+             {ORDER: 1}, 'and nothing else moves'),
+            ('.a p { left: 0 } div i * { top: 1px } .x { top: 0 } div p { top: 2px }',
+             'div i * { top: 1px } div p { top: 2px } .a p { left: 0 } .x { top: 0 }', {ORDER: 1},
+             'but for what has to stay in front of it'),
+            ('.a u, .a u:hover { color: red }\n.b u, .b u:hover { color: blue }',
+             '.a u { color: red }\n.b u { color: blue }\n.a u:hover { color: red }\n'
+             '.b u:hover { color: blue }', {ORDER: 1}, 'a list is split if that is the only way'),
+            ('a:hover, a { top: 0 } i, b, i { top: 0 }', 'a, a:hover { top: 0 } i, b { top: 0 }',
+             {ORDER: 1, SAME: 1}, 'a list has an order, too'),
+            ('.x .b { left: 0 } i.c { top: 0 } i.a { width: 1em } i.a { top: 1px } '
+             '.b, i.a { width: 0 }',
+             'i.c { top: 0 } i.a { width: 1em; top: 1px } .b, i.a { width: 0 } .x .b { left: 0 }',
+             {ORDER: 1, SAME: 1}, 'two rules for the same become one before they are apart'),
+            ('p { top: 0 } @media print { .a p { top: 0 } p { top: 0 } i { top: 0 } i { left: 0 } }',
+             'p { top: 0 } @media print { p { top: 0 } .a p { top: 0 } i { top: 0; left: 0 } }',
+             {ORDER: 1, SAME: 1}, 'and so does a block'),
+            ('\ufeff/* My book */\n.a p { top: 0 }\n\n/* All */\np { top: 1px }\ni { top: 0 }',
+             '\ufeff/* My book */\np { top: 1px }\n.a p { top: 0 }\n\n/* All */\ni { top: 0 }',
+             {ORDER: 1}, 'comments stay where they are')):
+        check('order', stylesheet.tidied(before, {}), (after, corrected, {}), why)
+    for css, left, why in (
+            ('p { top: 0 } .a p { top: 1px } h1.a p { top: 0 } p::after { top: 0 }', {},
+             'nothing to correct'),
+            ('.a p { top: 0 } @media print { p { top: 1px } .b p { top: 1px } } p { top: 2px }',
+             {ORDER: 1}, 'a block in between counts for both'),
+            ('.a u, .a u:last-child { top: 0 } .b u, .b u:last-child { top: 1px }', {ORDER: 1},
+             'half of a list would count where the whole does not'),
+            ('.a p { top: 0 } p, .a > { top: 1px } p, .a* { top: 1px } p, .a::before i { top: 1px }',
+             {}, 'and no reader understands these'),
+            ('.a p { top: 0 } p:is(.b) { top: 0 } p { top: 1px }', {ORDER: 1},
+             'nobody knows how specific that is')):
+        check('order', stylesheet.tidied(css, {}), (css, {}, left), 'the order stays: ' + why)
+    start = time.perf_counter()
+    stylesheet.tidied('.%s::x { top: 0 } p { top: 0 } p { left: 0 }' % ('a' * 24), {})
+    check('order', time.perf_counter() - start < 1, True, 'a long name does not take long')
+
+
 #: The selectors of the made up stylesheets: how specific each is, and which elements it means. An
 #: old reader does not know the last two, and does without a rule that has one of them.
 SELECTORS = {
@@ -361,11 +406,24 @@ def doubles(css):
     return sum(len(rules) - len(set(map(frozenset, rules))) for rules in heads(css))
 
 
+def descending(css):
+    """How often a selector is behind a more specific one for the same elements"""
+    number = 0
+    for rules in heads(css):
+        before = []
+        for one in sum(rules, []):
+            last = re.sub(r':[-\w]+(\([^)]*\))?', '', one.split()[-1])
+            number += sum(last == its and SELECTORS[one][0] < SELECTORS[other][0]
+                          for its, other in before)
+            before.append((last, one))
+    return number
+
+
 def check_made_up():
     """The most important thing about all of this: no reader shows anything else."""
     print('\n=== what a page looks like ===')
     rnd, sheets = random.Random(1), 500
-    wrong, again, missed, before, after = [], [], [], 0, 0
+    wrong, again, missed, worse, before, after = [], [], [], [], 0, 0
     for _ in range(sheets):
         css = made_up(rnd)
         new, _corrected, left = stylesheet.tidied(css, {})
@@ -377,14 +435,17 @@ def check_made_up():
                     wrong.append((css, new, element, old, media))
         if stylesheet.tidied(new, {}) != (new, {}, left):
             again.append(css)
-        if doubles(new) != left.get(SAME, 0):
+        if (doubles(new), descending(new)) != (left.get(SAME, 0), left.get(ORDER, 0)):
             missed.append((css, new, left))
-        before += doubles(css)
-        after += doubles(new)
+        if doubles(new) > doubles(css) or descending(new) > descending(css):
+            worse.append((css, new))
+        before += doubles(css) + descending(css)
+        after += doubles(new) + descending(new)
     check('made up', wrong[:1], [], '%d stylesheets, and every element looks as it did: %d do not'
           % (sheets, len(wrong)))
     check('made up', again[:1], [], 'another run has nothing to do')
     check('made up', missed[:1], [], 'it is said what is left')
+    check('made up', worse[:1], [], 'which is never more than before')
     check('made up', after < before / 3, True, 'less than a third: %d of %d' % (after, before))
 
 
@@ -394,6 +455,7 @@ def main():
     check_intended()
     check_effect()
     check_doubles()
+    check_order()
     check_made_up()
     print('\n%d checks, %d failures' % (CHECKS[0], len(FAILURES)))
     for f in FAILURES:

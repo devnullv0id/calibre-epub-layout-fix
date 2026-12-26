@@ -611,6 +611,7 @@ STYLE_ERRORS = {
     'declaration-block-no-shorthand-property-overrides': _('Property that a later one overrides'),
     'font-family-no-duplicate-names': _('Duplicate font in a list'),
     'font-family-no-missing-generic-family-keyword': _('Font without a fallback'),
+    'no-descending-specificity': _('General rule behind a more specific one'),
     'no-duplicate-selectors': _('Second rule for the same elements'),
     'property-no-unknown': _('Entry for certain readers, marked as intended'),
 }

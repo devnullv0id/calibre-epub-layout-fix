@@ -93,6 +93,8 @@ book looks are corrected after the layout fixes:
   `font-size` that a `font` below it sets again, and entries that are twice in a rule
 - rules that a stylesheet has twice for the same elements: they become one, unless a rule between them
   counts for these elements as well
+- general rules behind more specific ones, such as `p` behind `.note p`: they change places if no
+  reader can tell the difference. A list of selectors is split if there is no other way
 - entries of the manifest, the reading order and the cover that lead nowhere or are there twice
 - a cover at the start of the book that readers are told to skip (`linear="no"`)
 - a book without an identifier

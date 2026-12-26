@@ -466,7 +466,7 @@ def styled(tmp):
               '.far { font-family: Georgia; colour: red }\nh1, h2 { adobe-hyphenate: none }\n'
               'code { adobe-hyphenate: none }\n.nothing { }\n.none { color: #ff }\n'
               '.twice { top: 0; color: red; top: 0 }\n.over { font-size: 2em; font: inherit }\n'
-              '.same { top: 0 }\n.same { color: red }\n',
+              '.same { top: 0 }\n.same { color: red }\n.deep em { top: 0 }\nem { left: 0 }\n',
             'idle.css': '.idle { }\n',
             'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
                                    '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
@@ -488,7 +488,7 @@ def check_styles(tmp):
     print('\n=== the stylesheets ===')
     book = styled(tmp)
     before = findings(book)
-    check('before', before == {'CSSError': 16}, 'errors in the stylesheets: %s' % dict(before))
+    check('before', before == {'CSSError': 17}, 'errors in the stylesheets: %s' % dict(before))
     res = process(book)
     after, files = findings(book), content(book)
     css, page = files['style.css'].decode(), files['p1.xhtml'].decode()
@@ -507,8 +507,9 @@ def check_styles(tmp):
           and '<p>There <i style="">is' in page, 'what has no effect is gone: %s, %s' % (css, page))
     check('styles', 'idle.css' not in files and 'idle.css' not in page,
           'and so is a stylesheet with nothing else in it: %s' % sorted(files))
-    check('styles', css.endswith('.same { top: 0; color: red }\n'), 'two rules are one: %s' % css)
-    check('styles', sum(res['corrected'].values()) == 14,
+    check('styles', '.same { top: 0; color: red }\n' in css, 'two rules are one: %s' % css)
+    check('styles', css.endswith('em { left: 0 }\n.deep em { top: 0 }\n'), 'or in order: %s' % css)
+    check('styles', sum(res['corrected'].values()) == 15,
           'the rest is counted: %s' % res['corrected'])
     check('styles', not process(book)['rewritten_by'], 'another run has nothing to do')
 

@@ -72,6 +72,11 @@ _SELECTOR_RE = re.compile(
     r'|(?P<kind>\.{0}|\[(?:[^]"\']|{1})*\])'
     r'|(?P<part>::{0}|:(?:first-line|first-letter|before|after)\b(?!-))'
     r'|(?P<state>:{0}(?:\([^()]*\))?)'.format(_IDENT, _STRING), _FLAGS)
+#: A part of a selector that every reader understands
+_OLD_RE = re.compile(
+    r'\s*[>+]\s*|\s+|\*|[.#]?{0}|\[\s*{0}\s*(?:[~|]?=\s*(?:{0}|{1})\s*)?\]'
+    r'|:(?:first-(?:child|line|letter)|before|after|link|visited|hover|active|focus|lang\({0}\))'
+    .format(_IDENT, _STRING), _FLAGS)
 #: Rules that have nothing to do with any others but those of their own kind
 _LOOSE_RE = re.compile(r'@font-face|@page|@(?:-[a-z]+-)?keyframes')
 _NUMBER_RE = re.compile(r'(-?)(?:\d+(?:\.\d+)?|\.\d+)(?:px|pt|pc|em|ex|cm|mm|in|(%))', _FLAGS)
@@ -389,11 +394,13 @@ def _settled(declarations, corrected, left):
 
 class _Selector:
     """What counts of a selector if rules change places: its specificity as ``weight``, the ``type``
-    of element that it is for, and the ``part`` of that, such as ``before``."""
+    of element that it is for, and the ``part`` of that, such as ``before``. ``subject`` is all that
+    it says about the element but for a state such as hover, which is what calibre's check compares,
+    and ``old`` tells whether every reader understands it."""
 
     def __init__(self, written):
-        self.written = written.strip()
-        self.text = self.type = self.part = ''
+        self.written, self.old = written.strip(), True
+        self.text = self.type = self.part = self.subject = ''
         text, weight = re.sub(_COMMENT, '', written, flags=_FLAGS).strip(), Counter()
         at, last = 0, 'step'
         while at < len(text) or last == 'step':
@@ -403,22 +410,27 @@ class _Selector:
                     'step', 'type') and (group == 'type') != (last == 'step'):
                 raise _Unreadable('a selector')
             at, word, last = found.end(), found.group(), group
+            self.old = self.old and bool(_OLD_RE.fullmatch(word))
             if group == 'step':
                 word = word.strip() or ' '
-                self.type = ''
+                self.type = self.subject = ''
             elif group == 'state' and word.lower().startswith(':not('):
                 weight.update(dict(zip(('id', 'kind', 'type'), _Selector(word[5:-1]).weight)))
             elif group == 'state' and '(' in word and (
                     ' of ' in word or not re.match(r':(?:nth-|lang\(|dir\()', word, re.I)):
                 raise _Unreadable('a selector')
-            elif group == 'type':
-                self.type = word.rpartition('|')[2].strip('*').lower()
-                weight['type'] += bool(self.type)
-            elif group == 'part':
-                self.part = word.strip(':').lower()
-                weight['type'] += 1
+            elif group == 'state':
+                weight['kind'] += 1
             else:
-                weight['id' if group == 'id' else 'kind'] += 1
+                self.subject += word
+                if group == 'type':
+                    self.type = word.rpartition('|')[2].strip('*').lower()
+                    weight['type'] += bool(self.type)
+                elif group == 'part':
+                    self.part = word.strip(':').lower()
+                    weight['type'] += 1
+                else:
+                    weight[group] += 1
             self.text += word
         self.weight = weight['id'], weight['kind'], weight['type']
 
@@ -432,8 +444,8 @@ def _selectors(rule):
 
 
 def _faults(rules):
-    """What calibre's check finds about the selectors of some rules"""
-    found, lists = Counter(), set()
+    """What calibre's check finds about the selectors and the order of some rules"""
+    found, lists, before = Counter(), set(), {}
     for selectors in map(_selectors, rules):
         texts = [one.text for one in selectors]
         if texts and frozenset(texts) in lists:
@@ -441,6 +453,10 @@ def _faults(rules):
         else:
             found['no-duplicate-selectors'] += sum(number > 1 for number in Counter(texts).values())
         lists.add(frozenset(texts))
+        for one in selectors:
+            weights = before.setdefault(one.subject, []) if one.subject else []
+            found['no-descending-specificity'] += sum(one.weight < weight for weight in weights)
+            weights.append(one.weight)
     return +found
 
 
@@ -451,14 +467,14 @@ def _list(selectors, head):
 
 
 def _tidy_lists(rules, rest):
-    """Have each selector of a list there once."""
+    """Have each selector of a list there once, and the general ones in front."""
     rules = [copy(rule) for rule in rules]
     for rule in rules:
         if _faults([rule]):
             once = {}
             for one in _selectors(rule):
                 once.setdefault(one.text, one)
-            rule.head = _list(once.values(), rule.head)
+            rule.head = _list(sorted(once.values(), key=lambda one: one.weight), rule.head)
     return rules, rest
 
 
@@ -536,13 +552,106 @@ def _merged(rules, rest):
     return _without(rules, gone, rest)
 
 
+class _Order:
+    """Some rules, and which of them have to come before each one"""
+
+    def __init__(self, rules):
+        self.places = [_Place(rule) for rule in rules]
+        self.at = {place: i for i, place in enumerate(self.places)}
+        self.known, self.goals = {}, {place: set() for place in self.places}
+
+    def wrong(self):
+        """Those that calibre's check wants to change places, as ``(earlier, later)``"""
+        before = {}
+        for later in self.places:
+            for one in later.selectors:
+                yield from ((earlier, later) for weight, earlier in before.get(one.subject, ())
+                            if one.weight < weight)
+            for one in later.selectors:
+                if one.subject:
+                    before.setdefault(one.subject, []).append((one.weight, later))
+
+    def needs(self, place):
+        """What has to come before a rule: what does so now and would make a difference, and what is
+        to do so"""
+        if place not in self.known:
+            self.known[place] = {one for one in self.places[:self.at[place]] if _clash(one, place)}
+        return self.known[place] | self.goals[place]
+
+    def waits(self, place, other):
+        """Whether a rule has to come after another one, if only because of those in between"""
+        todo, seen = [place], set()
+        while todo:
+            needs = self.needs(todo.pop())
+            if other in needs:
+                return True
+            todo += needs - seen
+            seen |= needs
+        return False
+
+
+def _parts(rule):
+    """A rule in parts whose selectors all have the same weight. A reader that does not understand one
+    of them does without the rule, and then it has to stay in one piece."""
+    selectors = _selectors(rule)
+    weights = sorted({one.weight for one in selectors})
+    if len(weights) < 2 or not all(one.old for one in selectors):
+        return [rule]
+    parts = [copy(rule) for _weight in weights]
+    for part, weight in zip(parts, weights):
+        part.head = _list([one for one in selectors if one.weight == weight], rule.head)
+    for part in parts[1:]:
+        part.before = re.search(r'\s*$', rule.before).group() or '\n'
+    return parts
+
+
+def _sorted(rules, rest):
+    """Put the general rules in front of the others. No reader can tell the difference: it takes the
+    more specific of two wherever they are, and two that are equally specific stay in their order if
+    they set the same."""
+    order = _Order(rules)
+    for earlier, later in order.wrong():
+        order.goals[earlier].add(later)
+    rules = []
+    for place in order.places:
+        parts = _parts(place.rule)
+        rules += parts if len(parts) > 1 and order.waits(place, place) else [place.rule]
+    order = _Order(rules)
+    for earlier, later in order.wrong():
+        if not order.waits(later, earlier):
+            order.goals[earlier].add(later)
+
+    # Only what a rule needs moves up in front of it. Comments and white space stay where they are.
+    done, comments, spaces = {}, '', []
+    for place in order.places:
+        notes = place.rule.before.rstrip()
+        spaces.append(place.rule.before[len(notes):])
+        comments += notes
+        if place in done:
+            continue
+        first, todo = not done, [place]
+        while todo:
+            # all that was in front of this one is done
+            needs = order.goals[place] if todo[-1] is place else order.needs(todo[-1])
+            needs = needs.difference(done)
+            if needs:
+                todo += sorted(needs, key=order.at.get, reverse=True)
+            else:
+                done.setdefault(todo.pop(), '')
+        done[next(iter(done)) if first else place], comments = comments, ''
+    for (place, notes), space in zip(done.items(), spaces):
+        place.rule.before = notes + space
+    return [place.rule for place in done], comments + rest
+
+
 def _arranged(css, corrected, left):
     """A stylesheet with its rules the way calibre's check wants them"""
     def work(rules, rest):
         before = after = _faults(rules)
         if before:
             others = rules, rest
-            for step in (_tidy_lists, _without_idle, _merged):
+            # part of a list can be for the same elements as another rule
+            for step in (_tidy_lists, _without_idle, _merged, _sorted, _merged):
                 others = step(*others)
             after = _faults(others[0])
             if after == before or after - before:
@@ -605,7 +714,7 @@ def tidied(css, fonts):
         rule.keep(declarations, kept)
         return any(d.name for d in kept) or not any(d.name for d in declarations)
 
-    # a rule that is one with another now can have something else to correct
+    # a rule that is in two parts now, or one with another, can have something else to correct
     while css != before:
         before, left = css, Counter()
         css = _arranged(_corrected(css, correct), corrected, left)
