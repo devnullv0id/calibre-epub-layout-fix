@@ -268,6 +268,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     a fallback such as `serif`
   - entries for certain readers such as `adobe-hyphenate`, which get a comment that says so
   - empty rules in the stylesheets, and entries that are invalid, doubled or overridden in their rule
+  - rules that a stylesheet has twice for the same elements, which become one
   - a spine without its `toc.ncx`, and cover entries that a Nook cannot read
 - `tests/test_oracle.py`, which runs calibre's own *Tools → Check book* before and after the fix
   and fails if a warning or error class appears more often afterwards - the only suite that judges

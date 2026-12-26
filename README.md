@@ -91,6 +91,8 @@ book looks are corrected after the layout fixes:
   below that comment either
 - what has no effect in the stylesheets: empty rules, colours that are none, such as `#fffff`, a
   `font-size` that a `font` below it sets again, and entries that are twice in a rule
+- rules that a stylesheet has twice for the same elements: they become one, unless a rule between them
+  counts for these elements as well
 - entries of the manifest, the reading order and the cover that lead nowhere or are there twice
 - a cover at the start of the book that readers are told to skip (`linear="no"`)
 - a book without an identifier

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from copy import copy
+from functools import lru_cache
 
 __license__ = 'GPL v3'
 
@@ -64,6 +66,14 @@ _KIN = {word: words.split()[0] for words in (
     'overflow word', 'text white', 'inset top right bottom left',
     'size width height inline block logical',
     'break page column columns gap row grid oeb') for word in words.split()}
+_IDENT = r'(?:%s|[-\w]|[^\x00-\x7f])+' % _ESCAPE
+_SELECTOR_RE = re.compile(
+    r'(?P<step>\s*[>+~]\s*|\s+)|(?P<type>(?:(?:{0}|\*)?\|)?(?:{0}|\*))|(?P<id>#{0})'
+    r'|(?P<kind>\.{0}|\[(?:[^]"\']|{1})*\])'
+    r'|(?P<part>::{0}|:(?:first-line|first-letter|before|after)\b(?!-))'
+    r'|(?P<state>:{0}(?:\([^()]*\))?)'.format(_IDENT, _STRING), _FLAGS)
+#: Rules that have nothing to do with any others but those of their own kind
+_LOOSE_RE = re.compile(r'@font-face|@page|@(?:-[a-z]+-)?keyframes')
 _NUMBER_RE = re.compile(r'(-?)(?:\d+(?:\.\d+)?|\.\d+)(?:px|pt|pc|em|ex|cm|mm|in|(%))', _FLAGS)
 _COLOR_RE = re.compile(r'#(?:[0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-z])'
                        r'|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)', _FLAGS)
@@ -171,23 +181,32 @@ def _write(rules, rest):
     return ''.join(map(str, rules)) + rest
 
 
+def _without(rules, gone, rest):
+    """Some rules but for those that go. What is in front of one of them stays all the same: a
+    comment may belong to more than that."""
+    kept, comments = [], ''
+    for rule in rules:
+        if rule not in gone:
+            rule.before, comments = comments + rule.before, ''
+            kept.append(rule)
+        elif rule.before.strip():
+            comments += rule.before.rstrip()
+    return kept, comments + rest
+
+
 def _corrected(css, correct):
-    """A stylesheet with what ``correct(rule)`` makes of its rules. It returns whether one is to stay.
-    A comment in front of one that is not stays all the same: it may belong to more than that."""
+    """A stylesheet with what ``correct(rule)`` makes of its rules. It returns whether one stays."""
     def work(rules, rest):
-        kept, comments = [], ''
+        gone = set()
         for rule in rules:
             if rule.rules:
                 rule.rules, rule.rest = work(rule.rules, rule.rest)
                 stays = rule.rules
             else:
                 stays = correct(rule)
-            if stays:
-                rule.before, comments = comments + rule.before, ''
-                kept.append(rule)
-            elif rule.before.strip():
-                comments += rule.before.rstrip()
-        return kept, comments + rest
+            if not stays:
+                gone.add(rule)
+        return _without(rules, gone, rest)
 
     try:
         rules, rest = _read(css)
@@ -273,6 +292,7 @@ def _list_fonts(declaration, fonts, corrected, left):
     declaration.value = before + ','.join(parts)
 
 
+@lru_cache(maxsize=None)
 def _related(one, other):
     """Whether two properties can set the same thing, so that it counts which of them comes last"""
     one, other = [re.sub(r'^-[a-z]+-', '', name) for name in (one, other)]
@@ -367,6 +387,182 @@ def _settled(declarations, corrected, left):
     return declarations
 
 
+class _Selector:
+    """What counts of a selector if rules change places: its specificity as ``weight``, the ``type``
+    of element that it is for, and the ``part`` of that, such as ``before``."""
+
+    def __init__(self, written):
+        self.written = written.strip()
+        self.text = self.type = self.part = ''
+        text, weight = re.sub(_COMMENT, '', written, flags=_FLAGS).strip(), Counter()
+        at, last = 0, 'step'
+        while at < len(text) or last == 'step':
+            found = _SELECTOR_RE.match(text, at)
+            group = found and found.lastgroup
+            if not found or self.part and group != 'state' or group in (
+                    'step', 'type') and (group == 'type') != (last == 'step'):
+                raise _Unreadable('a selector')
+            at, word, last = found.end(), found.group(), group
+            if group == 'step':
+                word = word.strip() or ' '
+                self.type = ''
+            elif group == 'state' and word.lower().startswith(':not('):
+                weight.update(dict(zip(('id', 'kind', 'type'), _Selector(word[5:-1]).weight)))
+            elif group == 'state' and '(' in word and (
+                    ' of ' in word or not re.match(r':(?:nth-|lang\(|dir\()', word, re.I)):
+                raise _Unreadable('a selector')
+            elif group == 'type':
+                self.type = word.rpartition('|')[2].strip('*').lower()
+                weight['type'] += bool(self.type)
+            elif group == 'part':
+                self.part = word.strip(':').lower()
+                weight['type'] += 1
+            else:
+                weight['id' if group == 'id' else 'kind'] += 1
+            self.text += word
+        self.weight = weight['id'], weight['kind'], weight['type']
+
+
+def _selectors(rule):
+    """The selectors of a rule, or none if it has some that can't be read"""
+    try:
+        return [_Selector(text) for text in _split(rule.head, ',')] if not rule.kind else []
+    except _Unreadable:
+        return []
+
+
+def _faults(rules):
+    """What calibre's check finds about the selectors of some rules"""
+    found, lists = Counter(), set()
+    for selectors in map(_selectors, rules):
+        texts = [one.text for one in selectors]
+        if texts and frozenset(texts) in lists:
+            found['no-duplicate-selectors'] += 1
+        else:
+            found['no-duplicate-selectors'] += sum(number > 1 for number in Counter(texts).values())
+        lists.add(frozenset(texts))
+    return +found
+
+
+def _list(selectors, head):
+    """The head of a rule with some of its selectors, written the way it is"""
+    space = re.match(r'\s*', _split(head, ',')[1]).group()
+    return (',' + space).join(one.written for one in selectors) + head[len(head.rstrip()):]
+
+
+def _tidy_lists(rules, rest):
+    """Have each selector of a list there once."""
+    rules = [copy(rule) for rule in rules]
+    for rule in rules:
+        if _faults([rule]):
+            once = {}
+            for one in _selectors(rule):
+                once.setdefault(one.text, one)
+            rule.head = _list(once.values(), rule.head)
+    return rules, rest
+
+
+class _Place:
+    """A rule with what counts for its place among the others"""
+
+    def __init__(self, rule):
+        self.rule, self.selectors = rule, _selectors(rule)
+        self.names = frozenset(one.text for one in self.selectors)
+        self.inner = [_Place(one) for one in rule.rules or ()]
+        self.fixed = not (self.selectors or rule.rules is not None or _LOOSE_RE.fullmatch(rule.kind))
+        self.sets = {(d.important, d.name, ' '.join(d.value.split())) for d in (
+            rule.declarations() if self.selectors else ()) if d.name}
+
+
+def _clash(one, other):
+    """Whether it can make a difference which of two rules comes first"""
+    if one.fixed or other.fixed:
+        return True
+    if one.inner or other.inner:
+        return any(_clash(a, b) for a in one.inner or [one] for b in other.inner or [other])
+    if not one.selectors or not other.selectors:
+        return one.rule.kind == other.rule.kind
+    return any(a.weight == b.weight and a.part == b.part and (not a.type or b.type in ('', a.type))
+               for a in one.selectors for b in other.selectors) and any(
+        a[0] == b[0] and a != b and _related(a[1], b[1]) for a in one.sets for b in other.sets)
+
+
+def _without_idle(rules, rest):
+    """Leave out what has no effect because of another rule for the same elements."""
+    same, gone = {}, set()
+    for rule in rules:
+        names = frozenset(one.text for one in _selectors(rule))
+        others = same.setdefault(names, []) if names else []
+        for other in others:
+            both = other.declarations(), rule.declarations()
+            idle = [_idle(a, b) for a in both[0] for b in both[1] if a.name and b.name]
+            for one, declarations in zip((other, rule), both):
+                kept = [d for d in declarations if d not in idle]
+                one.keep(declarations, kept)
+                if len(kept) < len(declarations) and not any(d.name for d in kept):
+                    gone.add(one)
+        others.append(rule)
+    return _without(rules, gone, rest)
+
+
+def _merged(rules, rest):
+    """Make one of two rules for the same elements, unless a rule in between counts for both."""
+    places, last, gone = [_Place(rule) for rule in rules], {}, set()
+    for i, place in enumerate(places):
+        j = last.get(place.names)
+        if place.selectors:
+            last[place.names] = i
+        if j is None:
+            continue
+        between = [one for one in places[j + 1:i] if one.rule not in gone]
+        if not any(_clash(one, place) for one in between):
+            into = j
+        elif not any(_clash(places[j], one) for one in between):
+            into = i
+        else:
+            continue
+        first, second = places[j].rule.declarations(), place.rule.declarations()
+        if first[-1].name:
+            first[-1].end = first[-1].end.rstrip()
+        else:
+            second[0].lead = first.pop().lead.rstrip() + second[0].lead
+        left = Counter()
+        kept = _settled(first + second, Counter(), left)
+        if not left:
+            gone.add(places[i + j - into].rule)
+            rule = places[into].rule
+            rule.keep(first + second, kept)
+            places[into], last[place.names] = _Place(rule), into
+    return _without(rules, gone, rest)
+
+
+def _arranged(css, corrected, left):
+    """A stylesheet with its rules the way calibre's check wants them"""
+    def work(rules, rest):
+        before = after = _faults(rules)
+        if before:
+            others = rules, rest
+            for step in (_tidy_lists, _without_idle, _merged):
+                others = step(*others)
+            after = _faults(others[0])
+            if after == before or after - before:
+                after = before
+            else:
+                rules, rest = others
+        corrected.update(before - after)
+        left.update(after)
+        for rule in rules:
+            if rule.rules:
+                rule.rules, rule.rest = work(rule.rules, rule.rest)
+        return rules, rest
+
+    try:
+        rules, rest = _read(css)
+    except _Unreadable:
+        return css
+    return _write(*work(rules, rest))
+
+
 def _marked(css, corrected):
     """Say in a comment that what is there for certain readers is intended. It is for everything from
     there to the end of the stylesheet, so there is one in front of the first of them."""
@@ -392,7 +588,7 @@ def tidied(css, fonts):
 
     ``fonts`` tells which kind the fonts of the book are of, as ``{name in lower case: 'serif'}``.
     """
-    corrected, left = Counter(), Counter()
+    corrected, left, before = Counter(), Counter(), None
 
     def correct(rule):
         if rule.body is None:
@@ -409,4 +605,8 @@ def tidied(css, fonts):
         rule.keep(declarations, kept)
         return any(d.name for d in kept) or not any(d.name for d in declarations)
 
-    return _marked(_corrected(css, correct), corrected), +corrected, +left
+    # a rule that is one with another now can have something else to correct
+    while css != before:
+        before, left = css, Counter()
+        css = _arranged(_corrected(css, correct), corrected, left)
+    return _marked(css, corrected), +corrected, +left

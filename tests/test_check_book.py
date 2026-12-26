@@ -465,7 +465,8 @@ def styled(tmp):
             + 'p { font-family: "Liberation Serif" }\nh1 { font: bold 2em Arial, Liberation Sans }\n'
               '.far { font-family: Georgia; colour: red }\nh1, h2 { adobe-hyphenate: none }\n'
               'code { adobe-hyphenate: none }\n.nothing { }\n.none { color: #ff }\n'
-              '.twice { top: 0; color: red; top: 0 }\n.over { font-size: 2em; font: inherit }\n',
+              '.twice { top: 0; color: red; top: 0 }\n.over { font-size: 2em; font: inherit }\n'
+              '.same { top: 0 }\n.same { color: red }\n',
             'idle.css': '.idle { }\n',
             'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n'
                                    '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>'),
@@ -487,7 +488,7 @@ def check_styles(tmp):
     print('\n=== the stylesheets ===')
     book = styled(tmp)
     before = findings(book)
-    check('before', before == {'CSSError': 15}, 'errors in the stylesheets: %s' % dict(before))
+    check('before', before == {'CSSError': 16}, 'errors in the stylesheets: %s' % dict(before))
     res = process(book)
     after, files = findings(book), content(book)
     css, page = files['style.css'].decode(), files['p1.xhtml'].decode()
@@ -502,13 +503,34 @@ def check_styles(tmp):
           'the one that is not in the book is left: %s' % res['left'])
     check('styles', css.count('adobe-hyphenate: none') == 2 and css.count('/* stylelint') == 1
           and 'adobe-hyphenate: none' in page, 'what is there for certain readers stays, and works')
-    check('styles', css.endswith('.twice { color: red; top: 0 }\n.over { font: inherit }\n')
+    check('styles', '.twice { color: red; top: 0 }\n.over { font: inherit }\n' in css
           and '<p>There <i style="">is' in page, 'what has no effect is gone: %s, %s' % (css, page))
     check('styles', 'idle.css' not in files and 'idle.css' not in page,
           'and so is a stylesheet with nothing else in it: %s' % sorted(files))
-    check('styles', sum(res['corrected'].values()) == 13,
+    check('styles', css.endswith('.same { top: 0; color: red }\n'), 'two rules are one: %s' % css)
+    check('styles', sum(res['corrected'].values()) == 14,
           'the rest is counted: %s' % res['corrected'])
     check('styles', not process(book)['rewritten_by'], 'another run has nothing to do')
+
+
+def check_cover_rules(tmp):
+    print('\n=== the rules that the plugin writes for a cover ===')
+    from calibre_plugins.epub_layout_fix import jobs
+    from make_fixtures import build, cover_page, opf, png
+    book = shutil.move(build('coverrules.epub', {
+        'cover.png': png(1284, 1920),
+        'c0.xhtml': cover_page.replace('</head>', '<style>p { top: 0 }\np { left: 0 }\n'
+                                       '.calibre1 svg { height: 50% }\nbody svg { top: 0 }\n'
+                                       '</style></head>'),
+        'content.opf': opf('2.0', [('c0', 'c0.xhtml', 'application/xhtml+xml'),
+                                   ('img', 'cover.png', 'image/png')], ['c0'])}),
+        os.path.join(tmp, 'coverrules.epub'))
+    res = process(book)
+    page = content(book)['c0.xhtml'].decode()
+    check('cover', 'p { top: 0; left: 0 }' in page, 'a rule that is there twice is one: %s' % page)
+    res = process(book)
+    check('cover', content(book)['c0.xhtml'].decode() == page and not jobs.worth_saving(res),
+          'but its own stay as they are, so another run has nothing to do: %s' % res['details'])
 
 
 def check_dead_links(tmp):
@@ -632,6 +654,7 @@ def main():
         check_package(tmp)
         check_font_names(tmp)
         check_styles(tmp)
+        check_cover_rules(tmp)
         check_dead_links(tmp)
         check_off(tmp)
         check_failing(tmp)

@@ -8,6 +8,8 @@ to the last space.
 """
 
 import os
+import random
+import re
 import sys
 import time
 
@@ -102,6 +104,7 @@ UNKNOWN = 'property-no-unknown'
 DOUBLED = 'declaration-block-no-duplicate-properties'
 OVERRIDDEN = 'declaration-block-no-shorthand-property-overrides'
 COLOR, EMPTY = 'color-no-invalid-hex', 'block-no-empty'
+SAME = 'no-duplicate-selectors'
 
 #: What the fonts of the book are like
 FONTS = {'a': 'serif', 'b': 'sans-serif', 'old type': 'monospace', 'c italic': 'serif'}
@@ -238,11 +241,160 @@ def check_effect():
           ('p { font: 1rem A, serif; font: inherit }', {OVERRIDDEN: 1}, {}), 'and nothing else')
 
 
+def check_doubles():
+    print('\n=== two rules for the same ===')
+    for before, after, number, why in (
+            ('p { top: 0 }\nh1 { top: 0 }\np { color: red; left: 0 }\n',
+             'p { top: 0; color: red; left: 0 }\nh1 { top: 0 }\n', 1, 'they become one'),
+            ('.a,\n.b > i { top: 0 } .b>i, .a { color: red !important }',
+             '.a,\n.b > i { top: 0; color: red !important }', 1, 'however they are written'),
+            ('.a { top: 1px } .b { top: 2px; left: 0 } .a { top: 3px; left: 1px } .a { left: 2px }',
+             ' .b { top: 2px; left: 0 } .a { top: 3px; left: 2px }', 2,
+             'what a later one sets again goes'),
+            ('.a { color: red } .b { top: 1px } .a { top: 2em }',
+             ' .b { top: 1px } .a { color: red; top: 2em }', 1,
+             'one of them goes to the other, but not past a rule that counts'),
+            ('i p { top: 0 } b p { top: 0; left: 0 } u p { top: 2% !important; left: 2% !important }'
+             ' p::before { top: 1px; left: 1px } i h1 { top: 1px; left: 1px } i p { left: 0 }',
+             'i p { top: 0; left: 0 } b p { top: 0; left: 0 } u p { top: 2% !important; left: 2% '
+             '!important } p::before { top: 1px; left: 1px } i h1 { top: 1px; left: 1px }', 1,
+             'one that says the same does not count, nor one of another importance, part or kind'),
+            ('.b { left: 9px } .a { top: 0 } .b { width: 1px } i { top: 0 } .a { width: 2px }',
+             '.b { left: 9px; width: 1px } .a { top: 0; width: 2px } i { top: 0 }', 2,
+             'nor does one that has become one with another'),
+            ('.a { top: 2px } .b { left: 0 } .a { top: 1px }', ' .b { left: 0 } .a { top: 1px }', 1,
+             'one that has nothing left to say goes'),
+            ('.a { top: 0 !important } .b { left: 0 } .a { top: 1px }',
+             '.a { top: 0 !important } .b { left: 0 }', 1, 'whichever that is'),
+            ('/* 1 */ a { top: 0 } i { top: 0; /* 2 */ } /* 3 */ a { left: 0 } i { /* 4 */ left: 0 }',
+             '/* 1 */ a { top: 0; left: 0 } i { top: 0; /* 2 */ /* 4 */ left: 0 } /* 3 */', 2,
+             'comments stay where they are'),
+            ('i, b, i { top: 0 } @media print { i, b { top: 0 } b, i { left: 0 } }',
+             'i, b { top: 0 } @media print { i, b { top: 0; left: 0 } }', 2,
+             'also in a list, and a block has rules of its own')):
+        check('doubles', stylesheet.tidied(before, {}), (after, {SAME: number}, {}), why)
+    for css, left, why in (
+            ('p { top: 0 } P { top: 0 } p::after { top: 0 } p, { top: 0 } p p { top: 0 }', {},
+             'nothing to correct'),
+            ('.a { top: 0 } .b { top: 1em; width: 1em } .a { width: 2px }', {SAME: 1},
+             'a rule in between counts for both'),
+            ('.a { top: 0 } @media tv { .b { top: 1px } } .a { top: 1em } @layer; .a { top: 2vw }',
+             {SAME: 2}, 'and so does what is in a block, or cannot be told'),
+            ('.a { background: none } .a { background-color: red; background: url(a.png) }',
+             {SAME: 1}, 'one rule would have an error as well')):
+        check('doubles', stylesheet.tidied(css, {}), (css, {}, left), 'both stay: ' + why)
+    css = '.b { top: 0 } .a { left: 0 } .b { left: 1px } .a { top: 1px }'
+    check('doubles', stylesheet.tidied(css, {}),
+          (' .a { left: 0 } .b { top: 0; left: 1px } .a { top: 1px }', {SAME: 1}, {SAME: 1}),
+          'what one rule says now counts for the next two')
+
+
+#: The selectors of the made up stylesheets: how specific each is, and which elements it means. An
+#: old reader does not know the last two, and does without a rule that has one of them.
+SELECTORS = {
+    '*': ((0, 0, 0), lambda e: True), 'p': ((0, 0, 1), lambda e: e['p']),
+    'h1': ((0, 0, 1), lambda e: not e['p']), 'div p': ((0, 0, 2), lambda e: e['p'] and e['div']),
+    'i + p': ((0, 0, 2), lambda e: e['p'] and e['after']), '.a': ((0, 1, 0), lambda e: e['a']),
+    '.b': ((0, 1, 0), lambda e: e['b']), 'p.a': ((0, 1, 1), lambda e: e['p'] and e['a']),
+    '.x p': ((0, 1, 1), lambda e: e['p'] and e['x']), '#c': ((1, 0, 0), lambda e: e['id']),
+    'div .a': ((0, 1, 1), lambda e: e['div'] and e['a']),
+    '.x .b': ((0, 2, 0), lambda e: e['x'] and e['b']),
+    'p:hover': ((0, 1, 1), lambda e: e['p'] and e['hover']),
+    'p:last-of-type': ((0, 1, 1), lambda e: e['p'] and e['last']),
+    '.a:not(.b)': ((0, 2, 0), lambda e: e['a'] and not e['b'])}
+NEW = tuple(SELECTORS)[-2:]
+#: What it sets, and to what. An old reader does not know the last value of each.
+VALUES = {
+    'margin': ('0', '1em 2px', 'inherit', '2vw'), 'margin-top': ('0', '1em', '-2em', '5%', '2vw'),
+    'margin-left': ('0', '3px', 'calc(1em + 1px)'), 'line-height': ('1', '2em', '3', '1rem'),
+    'font': ('inherit', 'bold 1em/2 A, serif', '1rem A, serif'),
+    'font-size': ('1em', '2em', 'small', '1rem'),
+    'color': ('red', '#fff', 'rgb(1, 2, 3)', 'hsl(0, 0%, 0%)')}
+PARTS = {'margin': ('margin-top', 'margin-left'), 'font': ('font-size', 'line-height')}
+
+
+def made_up(rnd):
+    """A stylesheet in which a lot is there twice and in a strange order"""
+    def rule():
+        selectors = rnd.sample(list(SELECTORS), rnd.choice((1, 1, 1, 2, 3)))
+        entries = [
+            name + ': ' + rnd.choice(VALUES[name]) + rnd.choice(('', '', '', '', ' !important'))
+            for name in rnd.choices(list(VALUES), k=rnd.randint(1, 4))]
+        return '%s { %s }' % (', '.join(selectors), '; '.join(entries))
+    return '\n'.join('@media print {\n%s\n}' % '\n'.join(rule() for _ in range(rnd.randint(1, 3)))
+                     if rnd.random() < .1 else rule() for _ in range(rnd.randint(2, 9)))
+
+
+def shown(css, element, old, media):
+    """What a reader makes of an element: ``{property: value}``"""
+    found = {}
+    if media:
+        css = re.sub(r'@media print \{((?:[^{}]*\{[^{}]*\})*)\s*\}', r'\1', css)
+    else:
+        css = re.sub(r'@media print \{(?:[^{}]*\{[^{}]*\})*\s*\}', '', css)
+    for place, (head, body) in enumerate(re.findall(r'([^{}]+)\{([^{}]*)\}', css)):
+        selectors = [one.strip() for one in head.split(',')]
+        meant = [SELECTORS[one][0] for one in selectors if SELECTORS[one][1](element)]
+        if not meant or old and set(selectors).intersection(NEW):
+            continue
+        for entry in filter(str.strip, body.split(';')):
+            name, value = [part.strip() for part in entry.split(':')]
+            value, important, _rest = value.partition(' !important')
+            if old and value == VALUES[name][-1]:
+                continue
+            for part in PARTS.get(name, (name,)):
+                rank = (bool(important), max(meant), place)
+                if rank >= found.get(part, ((), None))[0]:
+                    found[part] = (rank, value if part == name else name + ' ' + value)
+    return {name: value for name, (_rank, value) in found.items()}
+
+
+def heads(css):
+    """The selectors of each rule, for every block of rules on its own"""
+    blocks = re.findall(r'@media print \{((?:[^{}]*\{[^{}]*\})*)', css)
+    return [[[one.strip() for one in head.split(',')] for head in re.findall(r'([^{}]+)\{', block)]
+            for block in blocks + [re.sub(r'@media print \{(?:[^{}]*\{[^{}]*\})*\s*\}', '', css)]]
+
+
+def doubles(css):
+    """How many rules are for the same as one before them"""
+    return sum(len(rules) - len(set(map(frozenset, rules))) for rules in heads(css))
+
+
+def check_made_up():
+    """The most important thing about all of this: no reader shows anything else."""
+    print('\n=== what a page looks like ===')
+    rnd, sheets = random.Random(1), 500
+    wrong, again, missed, before, after = [], [], [], 0, 0
+    for _ in range(sheets):
+        css = made_up(rnd)
+        new, _corrected, left = stylesheet.tidied(css, {})
+        for _element in range(8):
+            element = {name: rnd.random() < .6
+                       for name in ('p', 'a', 'b', 'x', 'div', 'after', 'hover', 'last', 'id')}
+            for old, media in ((False, False), (False, True), (True, False), (True, True)):
+                if shown(css, element, old, media) != shown(new, element, old, media):
+                    wrong.append((css, new, element, old, media))
+        if stylesheet.tidied(new, {}) != (new, {}, left):
+            again.append(css)
+        if doubles(new) != left.get(SAME, 0):
+            missed.append((css, new, left))
+        before += doubles(css)
+        after += doubles(new)
+    check('made up', wrong[:1], [], '%d stylesheets, and every element looks as it did: %d do not'
+          % (sheets, len(wrong)))
+    check('made up', again[:1], [], 'another run has nothing to do')
+    check('made up', missed[:1], [], 'it is said what is left')
+    check('made up', after < before / 3, True, 'less than a third: %d of %d' % (after, before))
+
+
 def main():
     check_missing_files()
     check_fonts()
     check_intended()
     check_effect()
+    check_doubles()
+    check_made_up()
     print('\n%d checks, %d failures' % (CHECKS[0], len(FAILURES)))
     for f in FAILURES:
         print('   !!', f)

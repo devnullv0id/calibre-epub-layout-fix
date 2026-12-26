@@ -328,15 +328,20 @@ def _change_styles(container, name, change):
 def _stylesheets(container):
     """Correct the stylesheets. -> ``(corrected, left)``"""
     from calibre.ebooks.oeb.polish.check.links import check_links
+    from calibre_plugins.epub_layout_fix.fixer import COVER_END_MARKER, COVER_MARKER
     from calibre_plugins.epub_layout_fix.stylesheet import tidied
 
     fonts, corrected, left = _font_kinds(container), Counter(), Counter()
+    # what the plugin wrote on a cover page, which it would write again if one of the rules was gone
+    own = re.compile(r'(/\*\s*%s\s*\*/.*?/\*\s*%s\s*\*/)' % (COVER_MARKER, COVER_END_MARKER), re.S)
 
     def change(css):
-        css, done, not_done = tidied(css, fonts)
-        corrected.update(done)
-        left.update(not_done)
-        return css
+        parts = own.split(css)
+        for i in range(0, len(parts), 2):
+            parts[i], done, not_done = tidied(parts[i], fonts)
+            corrected.update(done)
+            left.update(not_done)
+        return ''.join(parts)
 
     names = list(container.mime_map)
     for name in names:
@@ -606,6 +611,7 @@ STYLE_ERRORS = {
     'declaration-block-no-shorthand-property-overrides': _('Property that a later one overrides'),
     'font-family-no-duplicate-names': _('Duplicate font in a list'),
     'font-family-no-missing-generic-family-keyword': _('Font without a fallback'),
+    'no-duplicate-selectors': _('Second rule for the same elements'),
     'property-no-unknown': _('Entry for certain readers, marked as intended'),
 }
 
