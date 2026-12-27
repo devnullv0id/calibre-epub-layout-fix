@@ -605,6 +605,45 @@ def check_corrections(tmp):
           'another run has nothing to do: %s' % res['rewritten_by'])
 
 
+def check_readable(tmp):
+    print('\n=== files that calibre can only read in part ===')
+    from calibre_plugins.epub_layout_fix import jobs
+    from calibre_plugins.epub_layout_fix.config import current_settings
+    from make_fixtures import CSS, build, opf, page, png
+    picture = '<div><img src="map.png" style="width: 100%" alt="\xdcbersicht"/></div>'
+    built = build('unreadable.epub', {
+        'style.css': CSS,
+        'toc.ncx': '<?xml version="1.0" encoding="utf-8"?>\n<ncx version="2005-1" '
+                   'xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>\n'
+                   '<navPoint id="one" playOrder="1"><navLabel><text>Black & white</text></navLabel>'
+                   '<content src="p1.xhtml"/></navPoint></navMap></ncx>',
+        'map.png': png(1200, 1800),
+        'p1.xhtml': page('<p>\xdcber uns</p>').encode('latin-1'),
+        'p2.xhtml': page(picture).encode('latin-1'),
+        'content.opf': opf('2.0', [('ncx', 'toc.ncx', 'application/x-dtbncx+xml'),
+                                   ('css', 'style.css', 'text/css'), ('map', 'map.png', 'image/png'),
+                                   ('p1', 'p1.xhtml', 'application/xhtml+xml'),
+                                   ('p2', 'p2.xhtml', 'application/xhtml+xml')],
+                           ['p1', 'p2']).replace('<spine>', '<spine toc="ncx">')})
+    book = os.path.join(tmp, 'unreadable.epub')
+    for what, option in ('and corrected', True), ('and not corrected', False):
+        shutil.copy(built, book)
+        res = process(book, check_book=option)
+        said, files = [text for text, _place in links(book)], content(book)
+        check('readable', set(said) == {'Black & white'}
+              and '\xdcber uns' in files['p1.xhtml'].decode()
+              and '\xdcbersicht</title>' in files['p2.xhtml'].decode(),
+              'upgraded to EPUB 3 %s, the book says what it did: %s' % (what, said))
+        check('readable', len(res['details']) == 4 and res['corrected'] and jobs.worth_saving(res),
+              'which is said, and saved: %s, %s' % (res['details'], res['corrected']))
+        check('readable', not jobs.worth_saving(process(book, check_book=option)),
+              'another run has nothing to do')
+    shutil.copy(built, book)
+    res = jobs.run_report({'path': book, 'settings': current_settings()})
+    check('readable', [(e['page'], e['action']) for e in res['ledger']] == [('p2.xhtml', 'rewrite')],
+          'a report says what a run would do: %s' % res['ledger'])
+
+
 def check_off(tmp):
     print('\n=== without the stage ===')
     book = faults(tmp)
@@ -657,6 +696,7 @@ def main():
         check_styles(tmp)
         check_cover_rules(tmp)
         check_dead_links(tmp)
+        check_readable(tmp)
         check_off(tmp)
         check_failing(tmp)
     finally:

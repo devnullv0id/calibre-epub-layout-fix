@@ -383,6 +383,12 @@ def process_book(path, settings, polish_ops=None, target_version='3',
                 return as_dict(path, steps, None, 'conversion failed: %s' % msg)
             rewritten_by.append('convert')
 
+        # first of all, since each of the stages that follow would lose what it can't read
+        mended = fixer.make_readable(path)
+        if mended:
+            rewritten_by.append('check')
+            corrected = {_('File that calibre can only read in part'): len(mended)}
+
         polished = True
         if polish_ops:
             step(0.55, _('Polishing'))
@@ -400,6 +406,7 @@ def process_book(path, settings, polish_ops=None, target_version='3',
 
         step(0.8, _('Repairing images and cover'))
         result = fixer.fix_epub(path, settings)
+        result.details[:0] = mended
         error = result.error
         if result.problems:
             error = _('the repaired copy did not pass the check, so nothing was saved')
@@ -536,6 +543,7 @@ def run_report(job, notifications=None, abort=None, log=None):
     and writes none of it - but until now only the tests could reach it.
     """
     _notify(notifications, 0.1, _('Examining'))
+    fixer.make_readable(job['path'])                           # a copy, like the one a run works on
     result = fixer.analyze_epub(job['path'], job['settings'])
     res = as_dict(job['path'], [('report', not result.error, result.error or '')],
                    result, result.error)

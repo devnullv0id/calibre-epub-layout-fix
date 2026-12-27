@@ -586,6 +586,66 @@ def _encode(text):
     return text.encode(_declared_encoding(text), 'xmlcharrefreplace')
 
 
+#: What Windows writes the letters of a language in. For every other language that is cp1252.
+_CODE_PAGES = {
+    'cp1250': 'bs bos cs ces cze hr hrv hu hun pl pol ro ron rum sk slk slo sl slv sq sqi alb',
+    'cp1251': 'be bel bg bul mk mkd mac ru rus sr srp uk ukr',
+    'cp1253': 'el ell gre',
+    'cp1254': 'az aze tr tur',
+    'cp1255': 'he heb yi yid',
+    'cp1256': 'ar ara fa fas per ur urd',
+    'cp1257': 'et est lt lit lv lav',
+    'cp1258': 'vi vie',
+    'cp874': 'th tha',
+    'cp932': 'ja jpn',
+    'cp949': 'ko kor',
+    'gb18030': 'zh zho chi',
+}
+
+#: Where a page says what it is written in
+_SAID_RE = re.compile(r'(<\?xml\b[^>]*?\bencoding\s*=\s*["\']|<meta\b[^>]*?\bcharset\s*=\s*["\']?\s*)'
+                      r'([\w.:-]+)', re.I | re.A)
+
+#: A byte that could not be read, the way that ``surrogateescape`` leaves it in a text
+_STRAY_RE = re.compile('[\udc80-\udcff]+')
+
+
+def _likely_encoding(data, language):
+    """What a file is written in if it is not what it says first: the next that it says, or what is
+    usual for the language of the book. Most pages say UTF-8 or Latin-1 whatever they are."""
+    for _where, name in _SAID_RE.findall(data.decode('latin-1')):
+        try:
+            name = codecs.lookup(name).name
+        except LookupError:
+            continue
+        if name not in ('ascii', 'iso8859-1') and not name.startswith('utf'):
+            return name
+    return next((page for page, languages in _CODE_PAGES.items() if language in languages.split()),
+                'cp1252')
+
+
+def _read_as(encoding, data):
+    """Bytes as text, with the character of the same number for each that is none in the encoding."""
+    return _STRAY_RE.sub(lambda m: m.group().encode('ascii', 'surrogateescape').decode('latin-1'),
+                         data.decode(encoding, 'surrogateescape'))
+
+
+def _reread(data, encoding):
+    """The text of a file that is not in the encoding it declares, without losing a byte of it.
+
+    If it is UTF-8 for the most part, only the rest is in the likely encoding. Otherwise all of it is,
+    also two characters that happen to be one in UTF-8, such as an ``\u00c4`` before a quote.
+    """
+    text = data.decode('utf-8', 'surrogateescape')
+    strays = sum(map(len, _STRAY_RE.findall(text)))
+    if 2 * strays >= sum(c > '\x7f' for c in text):
+        text = _read_as(encoding, data)
+    else:
+        text = _STRAY_RE.sub(
+            lambda m: _read_as(encoding, m.group().encode('ascii', 'surrogateescape')), text)
+    return _SAID_RE.sub(r'\1utf-8', text)
+
+
 def _text(zf, name):
     try:
         return _decode(zf.read(name))[0]
@@ -677,6 +737,25 @@ def parse_xhtml(text):
         return ET.fromstring(_ENTITY_RE.sub(by_number, text))
     except ET.ParseError:
         return None
+
+
+#: What XML takes for markup although it is text, after everything that may look like it
+_LOOSE_RE = re.compile(r'<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|&(?:#\d+|#x[\da-f]+|(\w+));'
+                       r'|&|<(?![^\W\d]|[:/!?])', re.S | re.I)
+
+
+def _as_xml(text):
+    """The text of a file with every ``&`` and ``<`` that is no markup written as XML wants them. So
+    are names that only HTML has. A file with names of its own stays as it is."""
+    def written(m):
+        if m.group() in ('&', '<'):
+            return html.escape(m.group())
+        if m.group(1) is None or m.group(1) in ('amp', 'apos', 'gt', 'lt', 'quot'):
+            return m.group()
+        code = name2codepoint.get(m.group(1))
+        return chr(code) if code else '&amp;' + m.group()[1:]
+
+    return text if '<!ENTITY' in text else _LOOSE_RE.sub(written, text)
 
 
 def _body_of(root):
@@ -1558,6 +1637,23 @@ def verify_epub(original_path, new_path, changed):
     return problems
 
 
+def _save(path, target, replacements):
+    """Write a book with some of its files replaced, unless that breaks something. -> problems"""
+    tmp = target + '.eplf-tmp'
+    try:
+        write_epub(path, tmp, replacements)
+        problems = verify_epub(path, tmp, set(replacements))
+        if not problems:
+            _put_in_place(tmp, target)
+        return problems
+    finally:
+        if os.path.exists(tmp):
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
 # --------------------------------------------------------------------------------------
 # Public API
 # --------------------------------------------------------------------------------------
@@ -1864,6 +1960,44 @@ def _fix_cover(zf, cover_name, names, settings, result, replacements):
     return False
 
 
+def make_readable(path):
+    """Write the files again that calibre can only read in part. -> a line about each of them
+
+    It takes a letter that is not in the encoding the file declares for ``\ufffd``, and drops an ``&``
+    that is not written as XML wants it from any file but a page. If it saves the book then, for the
+    upgrade to EPUB 3 for example, they are gone for good.
+    """
+    texts, done = {}, []
+    try:
+        with open_epub(path) as zf:
+            names = [i.filename for i in zf.infolist() if not i.filename.endswith('/')]
+            opf_name = find_opf(zf, names)
+            opf_text = _text(zf, opf_name) if opf_name else ''
+            language = next((opf_text[el.inner:el.close] for el in find_elements(opf_text)
+                             if el.tag == 'language'), '')
+            pages = content_documents(zf, names, opf_name)
+            for name in names:
+                if name not in pages and not re.search(r'\.(ncx|opf|svg|xml)$', name, re.I):
+                    continue
+                data, what = zf.read(name), []
+                text, intact = _decode(data)
+                if not intact:
+                    if b'\0' in data:                          # that is no text
+                        continue
+                    encoding = _likely_encoding(data, re.split('[-_]', language.strip().lower())[0])
+                    text = _reread(data, encoding)
+                    what.append('is not in the encoding it declares, read as %s' % encoding)
+                as_xml = text if name in pages else _as_xml(text)
+                if as_xml != text:
+                    what.append('has a bare & or <, written as XML wants them')
+                if what:
+                    texts[name] = as_xml
+                    done.append('text %s %s' % (name.split('/')[-1], ', '.join(what)))
+        return [] if not texts or _save(path, path, texts) else done
+    except Exception:                                         # noqa: BLE001 - the fixes report it
+        return []
+
+
 def analyze_epub(path, settings=None):
     """Classify a book without writing anything."""
     settings = dict(DEFAULT_SETTINGS, **(settings or {}))
@@ -1894,21 +2028,8 @@ def fix_epub(path, settings=None, dest=None):
         if not replacements:
             return result
 
-        target = dest or path
-        tmp = target + '.eplf-tmp'
-        try:
-            write_epub(path, tmp, replacements)
-            result.problems = verify_epub(path, tmp, set(replacements))
-            if result.problems:
-                return result
-            _put_in_place(tmp, target)
-            result.changed = True
-        finally:
-            if os.path.exists(tmp):
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
+        result.problems = _save(path, dest or path, replacements)
+        result.changed = not result.problems
     except Exception as e:                                    # noqa: BLE001 - reported, not raised
         result.error = '%s: %s' % (type(e).__name__, e)
     return result

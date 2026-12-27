@@ -571,6 +571,87 @@ def test_encodings(workdir):
 
 
 # ----------------------------------------------------------------------------------
+def test_make_readable(workdir):
+    print('\n=== files that calibre can only read in part ===')
+    sources = os.path.join(workdir, 'fixtures-src')
+
+    def readable(*changes):
+        """A book altered like this and made readable. -> ``(what was done, its files)``"""
+        book = os.path.join(workdir, 'readable.epub')
+        altered(os.path.join(sources, 'svgnone.epub'), book, changes)
+        done = fixer.make_readable(book)
+        with zipfile.ZipFile(book) as z:
+            return done, {name: z.read(name) for name in z.namelist()}
+
+    def titled(raw):
+        return 'p1.xhtml', b'<title>p</title>', b'<title>' + raw + b'</title>'
+
+    def title(files):
+        return ET.fromstring(files['p1.xhtml']).findtext('.//%stitle' % XH)
+
+    # the last two characters of the first one would be a letter of another language in UTF-8
+    for language, encoding, text in (
+            ('de', 'cp1252', '\u201e\u00c4\u201c'), ('fi', 'cp1252', '\u00e4iti'),
+            ('pl', 'cp1250', '\u017b\u00d3\u0141\u0106'), ('cs-CZ', 'cp1250', 'k\u016f\u0148'),
+            ('ru', 'cp1251', '\u0449\u0438'), ('el', 'cp1253', '\u03bf\u03c5\u03c3\u03af\u03b1'),
+            ('tur', 'cp1254', '\u015fof\u00f6r'), ('he', 'cp1255', '\u05e9\u05dc\u05d5\u05dd'),
+            ('ar', 'cp1256', '\u0633\u0644\u0627\u0645'), ('lt', 'cp1257', '\u0161paga'),
+            ('vi', 'cp1258', '\u0111\u00f3'), ('th', 'cp874', '\u0e44\u0e17\u0e22'),
+            ('ja', 'cp932', '\u732b\u3067\u3042\u308b'), ('ko', 'cp949', '\ub2e4\ub78c'),
+            ('zh', 'gb18030', '\u73bb\u7483')):
+        done, files = readable(titled(text.encode(encoding)),
+                               ('content.opf', b'>en<', b'>%s<' % language.encode()))
+        check('readable', title(files) == text and len(done) == 1 and encoding in done[0],
+              'a page in the encoding of its language, %s, is in UTF-8 now: %s' % (language, done))
+    done, files = readable(titled(bytes(range(128, 256))))
+    check('readable', len(set(title(files))) == 128, 'none of the letters there can be gets lost')
+    many = '\u201c\u00e9\u201d' * 3
+    done, files = readable(titled(many.encode('utf-8') + b'\x93x\x94'))
+    check('readable', title(files) == many + '\u201cx\u201d',
+          'if most of a page is in UTF-8, only the other letters change: %s' % done)
+
+    # ---- what the page itself says counts more than the language of the book ----
+    declaration = 'p1.xhtml', b"<?xml version='1.0' encoding='utf-8'?>\n", b''
+    for charset, text, raw in ((b'windows-1250', '\u0141\u00f3d\u017a', b'\xa3\xf3d\x9f'),
+                               (b'iso-8859-1', '\u201cA\u201d', b'\x93A\x94'),
+                               (b'utf-16', '\u00e9', b'\xe9'), (b'none', '\u00e9', b'\xe9')):
+        said = b'<meta http-equiv="Content-Type" content="text/html; charset=%s"/>'
+        done, files = readable(declaration, titled(raw + b'</title>' + said % charset + b'<title>'))
+        check('readable', title(files) == text and said % b'utf-8' in files['p1.xhtml'],
+              'a page that says %s: %s' % (charset.decode(), done))
+    done, files = readable(('p1.xhtml', b"encoding='utf-8'", b"encoding='unicode'"),
+                           titled('\u00e9'.encode('utf-8')))
+    check('readable', title(files) == '\u00e9' and done, 'an encoding that there is not: %s' % done)
+
+    # ---- in any other file, calibre drops what is not written as XML wants it ----
+    done, files = readable((
+        'content.opf', b'Fixture',
+        b'Black & white, AT&T; 1 < 2 &lt;Caf&eacute;&gt; &#38;<!-- a & b --><![CDATA[ c & d]]>'))
+    said = ET.fromstring(files['content.opf']).findtext('.//{http://purl.org/dc/elements/1.1/}title')
+    check('readable', said == 'Black & white, AT&T; 1 < 2 <Caf\u00e9> & c & d' and len(done) == 1
+          and b'<!-- a & b -->' in files['content.opf'],
+          'the package file says it all: %s, %s' % (said, done))
+
+    # ---- everything else stays as it is ----
+    own = b'<!DOCTYPE package [<!ENTITY a "b">]><package'
+    for what, changes in (
+            ('a file with entities of its own', [('content.opf', b'<package', own),
+                                                 ('content.opf', b'Fixture', b'&a; & b')]),
+            ('what is no text', [titled(b'\0\xe9')])):
+        done, files = readable(*changes)
+        name, _was, now = changes[-1]
+        check('readable', not done and now in files[name], '%s is left alone' % what)
+    for name in sorted(os.listdir(sources)):
+        book = os.path.join(workdir, 'readable.epub')
+        shutil.copy(os.path.join(sources, name), book)
+        done = fixer.make_readable(book)
+        with open(book, 'rb') as now, open(os.path.join(sources, name), 'rb') as was:
+            check('readable', (now.read() == was.read()) != bool(done)
+                  and len(done) == (name == 'encodings.epub'), '%s: %s' % (name, done or 'as it was'))
+    check('readable', fixer.make_readable(__file__) == [], 'nor is anything done to what is no book')
+
+
+# ----------------------------------------------------------------------------------
 def test_file_names(workdir):
     print('\n=== file names ===')
     res, z = fixed(workdir, 'unflagged')
@@ -701,6 +782,20 @@ def test_verification(workdir):
               'a book that is in use for %s is %s: %s' % (
                   what, 'still there' if same else 'repaired', res.error or 'no error'))
 
+    # no run breaks anything, so the check has to say so by itself
+    altered(os.path.join(workdir, 'fixtures-src', 'svgnone.epub'), work,
+            [('content.opf', b'Fixture', b'Black & white')])
+    with open(work, 'rb') as f:
+        untouched = f.read()
+    real, fixer.verify_epub = fixer.verify_epub, lambda *_args: ['broken']
+    try:
+        res, done = fixer.fix_epub(work), fixer.make_readable(work)
+    finally:
+        fixer.verify_epub = real
+    with open(work, 'rb') as f:
+        check('verify', f.read() == untouched and res.problems == ['broken'] and not res.changed
+              and not done, 'a copy that does not pass the check never takes the place of the book')
+
 
 def test_sizes(workdir):
     """Only an image that is shown large is a full-page image. Every page is named after how large
@@ -804,6 +899,7 @@ def main():
         test_covers(workdir)
         test_rebuilt_pages(workdir)
         test_encodings(workdir)
+        test_make_readable(workdir)
         test_file_names(workdir)
         test_package(workdir)
         test_entities(workdir)

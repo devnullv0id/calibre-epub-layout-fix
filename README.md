@@ -64,6 +64,14 @@ as the screen and cuts it off at the bottom. The plugin gives it the height of t
 background, which is white by default. A cover page with text on it is not painted, since the text
 would end up black on black; it is treated like any other page.
 
+**Letters that would get lost.** Some pages say that they are in UTF-8 and are not. As soon as calibre
+saves such a page, for the upgrade to EPUB 3 for example, every `ä` or `é` on it becomes a `�`. So the
+plugin converts these files to UTF-8 before anything else. What they are written in follows from what
+the page says in another place, or else from the language of the book. The details of the summary name
+the file and the encoding, since the letters are wrong if the book names the wrong language. calibre
+also drops an `&` that is not written as `&amp;` from the contents (`toc.ncx`) and the package file;
+that is corrected before as well.
+
 **Errors that Check book finds.** The editor of calibre can check a book (*Tools → Check book*), and
 few books come out of that without a finding. Those that can be corrected without changing how the
 book looks are corrected after the layout fixes:
@@ -269,7 +277,7 @@ is *not* rewritten is recorded with a reason:
 | `too-narrow` | Displayed below the threshold, so probably a deliberate ornament |
 | `unreadable-css` | CSS the plugin cannot follow, like `p:first-child` or `calc()`, decides how large the image is |
 | `unreadable-image` | Image format whose dimensions could not be read |
-| `unparsable` | The page is not well-formed, or not in the encoding it declares |
+| `unparsable` | The page is not well-formed, or its text cannot be read |
 | `interactive` | The image is a link or has clickable areas, or the page plays media |
 | `fixed-layout` | The page states its own size in pixels, as in fixed-layout books |
 | `already-svg-ok` | Already a correct SVG page object |

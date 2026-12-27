@@ -35,7 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Umlauts and accents were destroyed in pages that are not written in UTF-8.** Every such character
   became a replacement character when a page was changed, in ISO-8859-1 as in Windows-1252 or UTF-16.
   Pages are read in the encoding they declare and saved in the same one. A file that is not in the
-  encoding it declares is left alone and listed in the report.
+  encoding it declares is converted to UTF-8 before anything else, since calibre's upgrade to EPUB 3
+  and its polish lose these characters too. What they are follows from the language of the book.
+- An `&` or `<` that is not written as `&amp;` or `&lt;` disappeared from the contents (`toc.ncx`) and
+  the package file as soon as calibre saved them: a chapter "Black & white" became "Black white".
 - **Files with an umlaut or accent in their name could get lost.** Not every tool sets the zip flag
   that says a name is in UTF-8, and such files came out renamed, `Einf├╝hrung.xhtml` for
   `Einführung.xhtml`, with nothing in the book pointing at them any more. The names are read as
