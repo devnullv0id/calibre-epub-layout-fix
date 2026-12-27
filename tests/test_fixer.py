@@ -479,6 +479,16 @@ def test_rebuilt_pages(workdir):
         got = root.findtext('%shead/%stitle' % (XH, XH))
         check('german', got == title, '%s: title %r (expected %r)' % (entry, got, title))
 
+    # ---- an empty description says that a picture is decoration, a missing one says nothing ----
+    _res, z = fixed(workdir, 'german', [('karte.xhtml', b'alt="Map"', b'alt=""'),
+                                        ('plain.xhtml', b'alt="Map"', b'')])
+    for entry, want, why in (
+            ('karte.xhtml', {'aria-hidden': 'true'}, 'screen readers still pass over decoration'),
+            ('plain.xhtml', {'role': 'img'}, 'a picture without a description is still announced')):
+        svg = ET.fromstring(page(z, entry)).find('.//' + SVG + 'svg')
+        got = {k: v for k, v in svg.attrib.items() if k == 'role' or k.startswith('aria-')}
+        check('german', got == want, '%s: %s: %s' % (entry, why, got))
+
     # ---- places named the old way ----
     _res, z = fixed(workdir, 'namedanchor')
     t = page(z, 'p2.xhtml')

@@ -1260,7 +1260,8 @@ def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=
     No ``vh`` units either: Adobe RMSDK (Kobo, Tolino, PocketBook) ignores them silently.
 
     Each image's ``alt`` becomes the SVG's accessible name; without it a rewritten page would
-    lose its only accessible description.
+    lose its only accessible description. An empty one says that the image is decoration, and
+    screen readers have to pass over the SVG as they did over the image.
     """
     anchors = ''
     body_attr = ''
@@ -1279,6 +1280,8 @@ def build_svg_page(title, images, body_id=None, anchor_ids=(), preserve_anchors=
         # one id per page, so only the first image can own the aria reference
         title_id = SVG_TITLE_ID if i == 0 else '%s-%d' % (SVG_TITLE_ID, i)
         a11y = ' role="img" aria-labelledby="%s"' % title_id if alt else ' role="img"'
+        if image.get('alt') == '':
+            a11y = ' aria-hidden="true"'
         svg_title = ('<title id="%s">%s</title>' % (title_id, _xml_escape(alt))) if alt else ''
         w, h = image['dims']
         blocks.append(SVG_BLOCK_TEMPLATE % {

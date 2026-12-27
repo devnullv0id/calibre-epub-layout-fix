@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Rebuilt pages keep their own language and title. They all claimed to be English, so a screen
   reader read the image description of a German book in an English voice, and had the file name for
   a title.
+- A picture that the book marks as decoration, with an empty description, stays one on a rebuilt
+  page. Screen readers announced it as a picture without a name, and *Check book* reported a missing
+  description that was not missing before.
 - Links into a rebuilt page that used the older `<a name>` instead of an `id` led nowhere.
 - With *Also fix captioned pages* on, text in the same box as the image was dropped if there was
   text outside that box as well, and the ids of a caption appeared on the page twice. The caption is
