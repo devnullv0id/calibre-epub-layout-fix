@@ -258,6 +258,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   changing how the book looks. It is on by default; there is a box for it on the page *Layout fixes*
   and `--no-check-book` on the command line. A book is saved even if nothing else was wrong with it.
   What is left is listed in the summary. What is corrected:
+  - pages that are not well-formed, characters written by a name that only HTML knows, files in
+    another encoding than UTF-8, and files with nothing in them
   - wrong file types in the manifest
   - names of files and ids that some readers cannot handle, and ids that a page has twice
   - links that differ from the file in upper and lower case, and links to files or places that do not

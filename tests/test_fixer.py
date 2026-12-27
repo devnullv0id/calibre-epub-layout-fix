@@ -712,6 +712,16 @@ def test_entities(workdir):
     check('entities', fixer.parse_xhtml('<p>&nothing;</p>') is None,
           'a name HTML does not have is an error')
 
+    for what, changes, unreadable in (
+            ('like these', (), False),
+            ('that is cut off', [('p2.xhtml', b'</html>', b'')], True),
+            ('in a language of its own', [('p2.xhtml', b'1999/xhtml', b'2002/06/xhtml2/')], True)):
+        res, z = fixed(workdir, 'entities', changes)
+        check('entities', fixer.has_unreadable_page(res.path) == unreadable
+              and (b'<svg' in z.read('p2.xhtml')) != unreadable,
+              'a page %s is %s' % (what, 'left alone' if unreadable else 'repaired'))
+    check('entities', not fixer.has_unreadable_page(__file__), 'what is not a book has no pages')
+
 
 # ----------------------------------------------------------------------------------
 def test_verification(workdir):

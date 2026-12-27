@@ -406,14 +406,6 @@ def process_book(path, settings, polish_ops=None, target_version='3',
             ok, msg, _changed = upgrade_to_epub3(path, log)
             steps.append(('upgrade', ok, msg))
 
-        step(0.8, _('Repairing images and cover'))
-        result = fixer.fix_epub(path, settings)
-        result.details[:0] = mended
-        error = result.error
-        if result.problems:
-            error = _('the repaired copy did not pass the check, so nothing was saved')
-        steps.append(('fix', not error, result.error or '; '.join(result.problems)))
-
         def correct():
             nonlocal corrected, left
             ok, msg, changed, now, still = correct_errors(path, log)
@@ -423,6 +415,18 @@ def process_book(path, settings, polish_ops=None, target_version='3',
             if changed and 'check' not in rewritten_by:
                 rewritten_by.append('check')
             # a failed correction is not fatal; the layout fixes are still worth saving
+
+        if check_book and fixer.has_unreadable_page(path):
+            step(0.76, _('Correcting what Check book finds'))
+            correct()
+
+        step(0.8, _('Repairing images and cover'))
+        result = fixer.fix_epub(path, settings)
+        result.details[:0] = mended
+        error = result.error
+        if result.problems:
+            error = _('the repaired copy did not pass the check, so nothing was saved')
+        steps.append(('fix', not error, result.error or '; '.join(result.problems)))
 
         if check_book and not error:
             # after the fix, which settles some errors with the pages it writes
@@ -533,9 +537,11 @@ def failed_stages(result):
     """
     if result.get('error'):
         return []
-    return [_('%(stage)s failed: %(why)s') % {'stage': STAGE_NAMES[stage], 'why': why}
-            for stage, ok, why in result.get('steps', ())
-            if not ok and stage in ('polish', 'upgrade', 'check', 'beautify')]
+    # the corrections can run more than once, and fail each time for the same reason
+    return list(dict.fromkeys(
+        _('%(stage)s failed: %(why)s') % {'stage': STAGE_NAMES[stage], 'why': why}
+        for stage, ok, why in result.get('steps', ())
+        if not ok and stage in ('polish', 'upgrade', 'check', 'beautify')))
 
 
 def run_report(job, notifications=None, abort=None, log=None):

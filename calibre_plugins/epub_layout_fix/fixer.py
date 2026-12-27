@@ -763,6 +763,18 @@ def _body_of(root):
     return root.find('body') if body is None else body
 
 
+def has_unreadable_page(path):
+    """Whether a book has a page that the fixes leave alone because it is not well-formed."""
+    try:
+        with open_epub(path) as zf:
+            names = [i.filename for i in zf.infolist() if not i.filename.endswith('/')]
+            pages = (parse_xhtml(_text(zf, name))
+                     for name in content_documents(zf, names, find_opf(zf, names)))
+            return any(root is None or _body_of(root) is None for root in pages)
+    except Exception:                                         # noqa: BLE001 - the fixes report it
+        return False
+
+
 def _title_of(root):
     """The page's title on one line, or ``''``."""
     title = next((el for el in root.iter() if el.tag in (XH + 'title', 'title')), None)

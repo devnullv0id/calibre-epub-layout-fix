@@ -23,6 +23,24 @@ def _as_calibre(container, errors):
         error(container)
 
 
+def _damaged(container, errors):
+    """The files that would lose something if calibre saved them. It reads a broken page as a browser
+    does, but it drops what it can't make out in any other file."""
+    from calibre.ebooks.oeb.base import OEB_DOCS
+
+    return {e.name for e in errors if type(e).__name__ not in ('EmptyFile', 'NonUTF8')
+            and container.mime_map[e.name] not in OEB_DOCS}
+
+
+def _well_formed(container, errors):
+    """Write files as calibre reads them."""
+    names = {e.name for e in errors} - _damaged(container, errors)
+    for name in names:
+        container.parsed(name)
+        container.dirty(name)
+    return bool(names)
+
+
 def _elsewhere(container):
     """What there is in each file that can name another file or a place without calibre looking for it
     there. Those are scripts, page maps, drawings and what goes with a recording, among others. If
@@ -575,15 +593,19 @@ def _package(container, errors):
 #: all errors for it that one of the checks has found. It returns ``False`` if it did nothing.
 CORRECTIONS = {
     'BadDestinationFragment': _missing_places,
+    'BadEntity': _well_formed,
+    'BadNamespace': _well_formed,
     'CaseMismatch': _as_calibre,
     'DanglingIdReference': _as_calibre,
     'DanglingLink': _missing_files,
     'DuplicateHref': _package,
     'DuplicateId': _double_ids,
+    'EmptyFile': _as_calibre,
     'EmptyID': _package,
     'EmptyIdentifier': _package,
     'EscapedName': _file_names,
     'FontAliasing': _font_names,
+    'HTMLParseError': _well_formed,
     'IncorrectCover': _package,
     'IncorrectIdref': _package,
     'IncorrectToc': _package,
@@ -593,13 +615,25 @@ CORRECTIONS = {
     'MissingHref': _package,
     'MissingNCXRef': _as_calibre,
     'MultipleCovers': _package,
+    'NamedEntities': _well_formed,
     'NoHref': _package,
     'NoUID': _package,
     'NonLinearItems': _package,
+    'NonUTF8': _well_formed,
     'NookCover': _as_calibre,
+    'PrivateEntities': _well_formed,
     'Unmanifested': _unused_files,
     'UnreferencedDoc': _unused_files,
     'UnreferencedResource': _unused_files,
+    'XMLParseError': _well_formed,
+}
+
+
+#: What to call an error if what calibre says about it only fits one file
+FILE_ERRORS = {
+    'HTMLParseError': _('Page that is not well-formed'),
+    'PrivateEntities': _('File with entities of its own'),
+    'XMLParseError': _('File that is not well-formed'),
 }
 
 
@@ -617,8 +651,30 @@ STYLE_ERRORS = {
 }
 
 
+def _check_files(container):
+    """What Check book looks at first, which is each file by itself."""
+    from calibre.ebooks.oeb.base import OEB_DOCS, OEB_STYLES
+    from calibre.ebooks.oeb.polish.check.images import check_raster_images
+    from calibre.ebooks.oeb.polish.check.main import XML_TYPES
+    from calibre.ebooks.oeb.polish.check.parsing import (EmptyFile, check_encoding_declarations,
+                                                         check_xml_parsing)
+    from calibre.ebooks.oeb.polish.cover import is_raster_image
+
+    errors = []
+    for name, mime in container.mime_map.items():
+        raw = container.raw_data(name, decode=False)
+        if mime in XML_TYPES or mime in OEB_DOCS:
+            errors += check_xml_parsing(name, mime, raw)
+            errors += check_encoding_declarations(name, container)
+        elif is_raster_image(mime):
+            errors += check_raster_images(name, mime, raw)
+        elif mime in OEB_STYLES and not raw:
+            errors.append(EmptyFile(name))
+    return errors
+
+
 def _checks():
-    """What Check book looks at, but for the stylesheets: it needs a browser for them, which there is
+    """What it looks at next, but for the stylesheets: it needs a browser for them, which there is
     only in the main thread of calibre.
 
     The links come before the ids, as calibre changes an id only in links that have it as it is."""
@@ -632,46 +688,65 @@ def _checks():
 
 
 def _text(container):
-    """What there is to read on each page. The order does not count: calibre puts the pages that
-    readers are told to skip at the end, so one that is no longer among them has another place."""
+    """What there is to read on each page that has a text. The order does not count: calibre puts the
+    pages that readers are told to skip at the end, so one that is no longer among them has another
+    place."""
     from calibre.ebooks.oeb.base import OEB_DOCS
 
-    return sorted(''.join(''.join(container.parsed(name).xpath(
+    return sorted(filter(None, (''.join(''.join(container.parsed(name).xpath(
         '//*[local-name()="body"]//text()[not(parent::*[local-name()="style"])]')).split())
-        for name in dict(container.spine_names) if container.mime_map[name] in OEB_DOCS)
+        for name in dict(container.spine_names) if container.mime_map[name] in OEB_DOCS)))
 
 
-def correct(container):
-    """Correct the errors of an unpacked book. -> ``(corrected, left)``, each as ``{error: number}``
+def _settle(container, checks, names, corrections=CORRECTIONS):
+    """Correct what some checks find. -> ``(corrected, left)``, each as ``{kind: number}``
 
     One correction can bring up or settle another error, so the book is checked until there is nothing
-    more to correct. What is still there after its correction is not tried again.
+    more to correct. What is still there after its correction is not tried again. ``names`` gets what
+    each kind of error is called.
     """
-    text = _text(container)
-    first, tried, names = None, set(), {}
+    first, tried = None, set()
     busy = True
     while busy:
         busy, found = False, Counter()
         if container.opf_name in container.dirtied:
             # calibre sorts some errors by line, and a new entry has none until the file is read again
             container.commit_item(container.opf_name)
-        for check in _checks():
+        for check in checks:
             errors, new = {}, set()
             for error in check(container):
                 kind = type(error).__name__
                 found[kind] += 1
                 # calibre 6.7 has no name for a kind of error, but its first message is as good
                 names.setdefault(kind, getattr(error, 'RULE_NAME', '') or error.msg)
-                if kind in CORRECTIONS and (kind, error.name, error.msg) not in tried:
+                if kind in corrections and (kind, error.name, error.msg) not in tried:
                     new.add((kind, error.name, error.msg))
-                    errors.setdefault(CORRECTIONS[kind], []).append(error)
+                    errors.setdefault(corrections[kind], []).append(error)
             tried |= new
             for correction, its_errors in errors.items():
                 busy = correction(container, its_errors) is not False or busy
         first = found if first is None else first
-    corrected, left = _stylesheets(container)
-    if _text(container) != text:
-        raise ValueError(_('the text of a page would have changed'))
-    names.update(STYLE_ERRORS)
+    return first - found, found
+
+
+def correct(container):
+    """Correct the errors of an unpacked book. -> ``(corrected, left)``, each as ``{error: number}``
+
+    calibre saves the package file with every EPUB 3, and many corrections have to save ``toc.ncx``.
+    So if one of the two is damaged, nothing is corrected.
+    """
+    from calibre.ebooks.oeb.base import NCX_MIME, OPF_MIME
+
+    names = dict(STYLE_ERRORS, **FILE_ERRORS)
+    keep = any(container.mime_map[name] in (NCX_MIME, OPF_MIME)
+               for name in _damaged(container, _check_files(container)))
+    text = _text(container)
+    corrected, left = _settle(container, (_check_files,), names, {} if keep else CORRECTIONS)
+    if not keep:
+        for done, still in _settle(container, _checks(), names), _stylesheets(container):
+            corrected += done
+            left += still
+        if _text(container) != text:
+            raise ValueError(_('the text of a page would have changed'))
     return tuple({names[kind]: number for kind, number in errors.items()}
-                 for errors in (first - found + corrected, found + left))
+                 for errors in (corrected, left))

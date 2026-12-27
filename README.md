@@ -76,6 +76,11 @@ that is corrected before as well.
 few books come out of that without a finding. Those that can be corrected without changing how the
 book looks are corrected after the layout fixes:
 
+- pages that are not well-formed, such as one with an `<i>` that is never closed. They are saved the
+  way a browser reads them, and before the layout fixes, which need a page they can read
+- characters written by a name that only HTML knows, such as `&nbsp;`, and files in another encoding
+  than UTF-8
+- files with nothing in them
 - a file type in the manifest that is not that of the file, or a page whose name says it is none
 - file names and ids that some readers cannot handle, such as `Chapter 1.xhtml` or `id="1a"`, along
   with everything that refers to them. If a script, a page map or a recording does, they stay
@@ -108,9 +113,14 @@ book looks are corrected after the layout fixes:
 - a book without an identifier
 - a spine that does not name the `toc.ncx`, and a cover entry that a Nook cannot read
 
-Whatever else Check book finds is left as it is, and the summary lists it for each book. The check of
-the stylesheets only works in the editor, so there the plugin looks for the errors above by itself,
-and the summary says nothing about others.
+Whatever else Check book finds is left as it is, and the summary lists it for each book. That
+includes damaged pictures, pictures in CMYK, and a file other than a page that is cut off or wrongly
+nested: if calibre saved it, a part of it could be gone. If this file is the `toc.ncx` or the package
+file, nothing at all is corrected in the book, since calibre would have to save these two as well.
+
+The check of the stylesheets only works in the editor, so there the plugin looks for the errors above
+by itself, and the summary says nothing about others. Nor does it mention pages over 260 KB, for which
+calibre only has a hint, or the accessibility problems that the editor of newer versions can list.
 
 ### How
 
@@ -277,7 +287,7 @@ is *not* rewritten is recorded with a reason:
 | `too-narrow` | Displayed below the threshold, so probably a deliberate ornament |
 | `unreadable-css` | CSS the plugin cannot follow, like `p:first-child` or `calc()`, decides how large the image is |
 | `unreadable-image` | Image format whose dimensions could not be read |
-| `unparsable` | The page is not well-formed, or its text cannot be read |
+| `unparsable` | The page is not well-formed, or its text cannot be read. With the correction of errors on, a run repairs it first |
 | `interactive` | The image is a link or has clickable areas, or the page plays media |
 | `fixed-layout` | The page states its own size in pixels, as in fixed-layout books |
 | `already-svg-ok` | Already a correct SVG page object |

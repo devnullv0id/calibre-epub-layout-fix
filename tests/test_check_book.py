@@ -98,6 +98,21 @@ def faults(tmp):
     return shutil.move(built, os.path.join(tmp, 'faults.epub'))
 
 
+def made_of(tmp, name, files):
+    """An EPUB 3 of some files. Its contents lead to every page."""
+    from make_fixtures import CSS, build, epub_page, opf
+    types = {'.css': 'text/css', '.jpg': 'image/jpeg', '.ncx': 'application/x-dtbncx+xml',
+             '.png': 'image/png', '.svg': 'image/svg+xml', '.xhtml': 'application/xhtml+xml'}
+    pages = [n for n in files if n.endswith('.xhtml')]
+    files = dict(files, **{'style.css': CSS, 'nav.xhtml': epub_page(
+        '<nav epub:type="toc"><ol>\n%s</ol></nav>'
+        % ''.join('  <li><a href="%s">%s</a></li>\n' % (n, n) for n in pages))})
+    items = [(n, n, types[posixpath.splitext(n)[1]]) + (('nav',) if n == 'nav.xhtml' else ())
+             for n in files]
+    return shutil.move(build(name, dict(files, **{'content.opf': opf('3.0', items, pages)})),
+                       os.path.join(tmp, name))
+
+
 def dead_links(tmp):
     """A book with links to files and places that it does not have, in all files that hold links."""
     from make_fixtures import CSS, build, epub_page, opf, page
@@ -644,6 +659,89 @@ def check_readable(tmp):
           'a report says what a run would do: %s' % res['ledger'])
 
 
+def check_markup(tmp):
+    print('\n=== files that are not as they should be ===')
+    from calibre_plugins.epub_layout_fix import jobs
+    from make_fixtures import page, png, written_in
+    picture = '<div><img src="map.png" class="imgfull" alt="A map of the world"%s></div>'
+    book = made_of(tmp, 'markup.epub', {
+        'open.xhtml': page('<p>One <i>two</p>\n<p>and three.</p>',
+                           '<link rel="stylesheet" type="text/css" href="empty.css"/>'),
+        'image.xhtml': page(picture % ''),
+        'image2.xhtml': page(picture % '/').replace('1999/xhtml', '2002/06/xhtml2/'),
+        'names.xhtml': page('<p>Caf&eacute;&nbsp;&amp;&nbsp;bar</p>'),
+        'typo.xhtml': page('<p>Black &und; white</p>'),
+        'own.xhtml': page('<p>By &who;</p>').replace(
+            '<html', '<!DOCTYPE html [<!ENTITY who "Anna">]>\n<html'),
+        'latin.xhtml': written_in('iso-8859-1', page('<p>\xdcber</p>')),
+        'blank.xhtml': '', 'empty.css': '', 'toc.ncx': '', 'map.png': png(1200, 1800)})
+    before = findings(book)
+    # calibre does not look at anything else as long as there is one of these
+    check('before', before == {'HTMLParseError': 2, 'BadNamespace': 1, 'NamedEntities': 1,
+                               'BadEntity': 1, 'PrivateEntities': 1, 'EmptyFile': 2},
+          'files that are not well-formed: %s' % dict(before))
+    res = process(book)
+    after, files = findings(book), content(book)
+    check('markup', not after and not res['left'],
+          'none is left: %s, %s' % (dict(after), res['steps']))
+    pages = {name: data.decode('utf-8', 'replace') for name, data in files.items()
+             if name.endswith('.xhtml')}
+    for name, text in {'open': '<p>One <i>two</i></p>', 'names': '<p>Caf\xe9\xa0&amp;\xa0bar</p>',
+                       'typo': '<p>Black &amp;und; white</p>', 'own': '<p>By Anna</p>',
+                       'latin': '<p>\xdcber</p>'}.items():
+        check('markup', text in pages.get(name + '.xhtml', ''),
+              'there is the same to read as before: %s' % text)
+    check('markup', 'and three.' in pages['open.xhtml'], 'to the end of the page')
+    check('markup', not {'blank.xhtml', 'empty.css', 'toc.ncx'} & set(files)
+          and 'empty.css' not in pages['open.xhtml'] and '<a>blank.xhtml</a>' in pages['nav.xhtml'],
+          'files with nothing in them are gone, and so are the links to them')
+    check('markup', res['image_pages'] == 2,
+          'image pages are repaired in the same run: %s' % res['ledger'])
+    check('markup', not jobs.worth_saving(process(book)), 'another run has nothing to do')
+
+    from PIL import Image
+    cmyk = io.BytesIO()
+    Image.new('CMYK', (8, 8)).save(cmyk, 'JPEG')
+    book = made_of(tmp, 'pictures.epub', {
+        'p1.xhtml': page('<p id="a">One <img src="torn.png" alt=""/></p>\n'
+                         '<p id="a">Two <img src="cmyk.jpg" alt=""/></p>'),
+        'torn.png': b'no picture', 'cmyk.jpg': cmyk.getvalue()})
+    res = process(book)
+    check('pictures', sum(res['corrected'].values()) == 1 and sum(res['left'].values()) == 2
+          and content(book)['cmyk.jpg'] == cmyk.getvalue(),
+          'only a new picture would help: %s, %s' % (res['corrected'], res['left']))
+
+
+def check_damaged(tmp):
+    print('\n=== files that only someone who looks at them can repair ===')
+    from calibre_plugins.epub_layout_fix import fixer, jobs
+    from make_fixtures import page, written_in
+    whole = made_of(tmp, 'whole.epub', {
+        'toc.ncx': written_in('iso-8859-1', '<?xml version="1.0" encoding=\'utf-8\'?>\n<ncx '
+                              'version="2005-1" xmlns="http://www.daisy.org/z3986/2005/ncx/"><navMap>'
+                              '<navPoint id="one"><navLabel><text>\xdcber uns</text></navLabel>'
+                              '<content src="p1.xhtml"/></navPoint></navMap></ncx>'),
+        'drawing.svg': '<svg xmlns="http://www.w3.org/2000/svg"><g></g></svg>',
+        'p1.xhtml': page('<p id="a">One <i>two</p>\n<p id="a"><img src="drawing.svg" alt=""/></p>')})
+    book, before = os.path.join(tmp, 'damaged.epub'), content(whole)
+    for name, end, rest in (('toc.ncx', '</navPoint>', False), ('content.opf', '</spine>', False),
+                            ('drawing.svg', '</g>', True)):
+        fixer.write_epub(whole, book, {name: before[name].decode('latin-1').partition(end)[0]})
+        cut = content(book)
+        res = process(book)
+        files = content(book)
+        check('damaged', files[name] == cut[name] and sum(res['left'].values()) == (1 if rest else 3),
+              '%s is cut off, and stays as it is: %s' % (name, res['left']))
+        if rest:
+            check('damaged', files['p1.xhtml'].count(b'id="a"') == 1
+                  and '\xdcber uns' in files['toc.ncx'].decode('utf-8', 'replace'),
+                  'but the rest is corrected: %s' % res['corrected'])
+        else:
+            check('damaged', files == cut and not res['corrected'],
+                  'and nothing else is corrected, since that would change it: %s' % res['corrected'])
+        check('damaged', not jobs.worth_saving(process(book)), 'another run has nothing to do')
+
+
 def check_off(tmp):
     print('\n=== without the stage ===')
     book = faults(tmp)
@@ -656,10 +754,7 @@ def check_off(tmp):
 
 def check_failing(tmp):
     print('\n=== a book the stage cannot work on ===')
-    from calibre_plugins.epub_layout_fix import checkbook, jobs
-
-    book = faults(tmp)
-    untouched = content(book)
+    from calibre_plugins.epub_layout_fix import checkbook, fixer, jobs
 
     def cut(container, errors):
         """No correction there is loses any text, so that takes one of its own."""
@@ -667,17 +762,22 @@ def check_failing(tmp):
         body.getparent().remove(body)
         container.dirty('p1.xhtml')
 
-    real = checkbook.CORRECTIONS['NookCover']
-    checkbook.CORRECTIONS['NookCover'] = cut
-    try:
-        res = process(book)
-    finally:
-        checkbook.CORRECTIONS['NookCover'] = real
-    check('failing', content(book) == untouched and not res['rewritten_by'],
-          'a correction that would lose text costs the book nothing')
-    failed = jobs.failed_stages(res)
-    check('failing', not res['error'] and len(failed) == 1 and 'Check book' in failed[0],
-          'and it is said: %s' % failed)
+    whole, book = faults(tmp), os.path.join(tmp, 'failing.epub')
+    page = content(whole)['p1.xhtml'].decode()
+    for kind, text in ('NookCover', page), ('HTMLParseError', page.replace('</h1>', '')):
+        fixer.write_epub(whole, book, {'p1.xhtml': text})
+        untouched = content(book)
+        real = checkbook.CORRECTIONS[kind]
+        checkbook.CORRECTIONS[kind] = cut
+        try:
+            res = process(book)
+        finally:
+            checkbook.CORRECTIONS[kind] = real
+        check('failing', content(book) == untouched and not res['rewritten_by'],
+              'a correction that would lose text costs the book nothing: %s' % kind)
+        failed = jobs.failed_stages(res)
+        check('failing', not res['error'] and len(failed) == 1 and 'Check book' in failed[0],
+              'and it is said once: %s' % failed)
 
 
 def main():
@@ -697,6 +797,8 @@ def main():
         check_cover_rules(tmp)
         check_dead_links(tmp)
         check_readable(tmp)
+        check_markup(tmp)
+        check_damaged(tmp)
         check_off(tmp)
         check_failing(tmp)
     finally:
