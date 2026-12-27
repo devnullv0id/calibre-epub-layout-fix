@@ -408,6 +408,76 @@ def check_package(tmp):
           'a book that nothing identifies gets a number: %s' % uid)
 
 
+def two_covers(tmp, body, name='cover.xhtml', place=' linear="no"', front='art.png', more=''):
+    """A book that begins with its cover and has another page for it, which its contents lead to."""
+    from make_fixtures import CSS, build, epub_page, opf, page, png
+    xhtml, old, art = 'application/xhtml+xml', posixpath.splitext(name)[0], png(600, 900)
+    files = {
+        'style.css': CSS, 'art.png': art, 'other.png': png(601, 900), 'again.png': art,
+        'titlepage.xhtml': page('<div><img src="%s" alt="Cover"/></div>' % front).replace(
+            '<title>p<', '<title>Front<'),
+        'p1.xhtml': page('<p>One. Here is the <a href="%s#top">cover</a>.%s</p>' % (name, more)),
+        name: page(body),
+        'nav.xhtml': epub_page('<nav epub:type="toc"><ol>\n  <li><a href="%s">Cover</a></li>\n'
+                               '  <li><a href="p1.xhtml">One</a></li>\n</ol></nav>\n'
+                               '<nav epub:type="landmarks"><ol>\n  <li><a epub:type="cover" '
+                               'href="titlepage.xhtml">The cover</a></li>\n</ol></nav>' % name)}
+    for picture in 'other.png', 'again.png':
+        if picture not in body + front:
+            del files[picture]
+    items = [('nav', 'nav.xhtml', xhtml, 'nav'), ('css', 'style.css', 'text/css'),
+             ('front', 'titlepage.xhtml', xhtml), ('p1', 'p1.xhtml', xhtml), ('old', name, xhtml)]
+    items += [(n[:-4], n, 'image/png') for n in files if n.endswith('.png')]
+    entry = '    <itemref idref="old"%s/>\n'
+    files['content.opf'] = opf('3.0', items, ['front', 'p1', 'old']).replace(
+        entry % '', entry % place if place else '').replace(
+        '</metadata>', '  <meta name="cover" content="art"/>\n  </metadata>').replace(
+        '</package>', '  <guide>\n    <reference type="cover" title="Cover" href="titlepage.xhtml"/>'
+                      '\n  </guide>\n</package>')
+    return shutil.move(build('covers.epub', files), os.path.join(tmp, old + 's.epub'))
+
+
+def check_two_covers(tmp):
+    print('\n=== a second page for the cover ===')
+    from calibre_plugins.epub_layout_fix import jobs
+    same = '<div><img src="art.png" alt="Cover"/></div>'
+    gone = '<p id="top"><img src="gone.png" alt="Cover"/></p>'
+    copy = ('<div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+            'viewBox="0 0 600 900"><title>Cover</title><image width="600" height="900" '
+            'xlink:href="again.png"/></svg></div>')
+    for what, body, options in (
+            ('with the same picture', same, {}), ('with a copy of it', copy, {}),
+            ('without its picture', gone, {}), ('not in the reading order', same, {'place': ''}),
+            ('without its picture and not in the reading order', gone, {'place': ''})):
+        book = two_covers(tmp, body, **options)
+        res = process(book)
+        files, found = content(book), links(book)
+        check('covers', 'cover.xhtml' not in files and 'again.png' not in files and not res['left'],
+              'a page %s is gone: %s, %s' % (what, res['left'], res['error'] or res['steps']))
+        to_cover = [place for text, place in found if text.lower().endswith('cover')]
+        check('covers', len(to_cover) == 3 and all((p or '').startswith('Front') for p in to_cover),
+              'what led there leads to the cover at the start: %s' % found)
+        check('covers', not jobs.worth_saving(process(book)), 'another run has nothing to do')
+    for what, body, options in (
+            ('has another picture', '<div><img src="other.png" alt=""/></div>', {}),
+            ('has one more picture', same + '<div><img src="other.png" alt=""/></div>', {}),
+            ('has one on the web', '<p><img src="http://example.com/art.png" alt=""/></p>', {}),
+            ('has something to read', same + '<p>By Anna.</p>', {}),
+            ('is a link', '<div><a href="p1.xhtml"><img src="art.png" alt="Cover"/></a></div>', {}),
+            ('has a table', same + '<table><tr><td></td></tr></table>', {}),
+            ('is empty and not called cover', '<p></p>', {'name': 'blank.xhtml'}),
+            ('is in the reading order', same, {'place': ' linear="yes"'}),
+            ('is in a book that begins with another picture', same, {'front': 'other.png'}),
+            ('is in a script', same, {'more': '<script>open("cover.xhtml")</script>'})):
+        book, name = two_covers(tmp, body, **options), options.get('name', 'cover.xhtml')
+        res = process(book)
+        files = content(book)
+        check('covers', name in files
+              and b'href="%s">Cover</a>' % name.encode() in files['nav.xhtml']
+              and not jobs.failed_stages(res),
+              'a page that %s stays: %s' % (what, jobs.failed_stages(res) or res['left']))
+
+
 def font(name):
     """One of the fonts that come with calibre."""
     return P('fonts/liberation/Liberation%s.ttf' % name, data=True)            # noqa: F821
@@ -792,6 +862,7 @@ def main():
         check_names(tmp)
         check_leftovers(tmp)
         check_package(tmp)
+        check_two_covers(tmp)
         check_font_names(tmp)
         check_styles(tmp)
         check_cover_rules(tmp)

@@ -110,6 +110,9 @@ book looks are corrected after the layout fixes:
   reader can tell the difference. A list of selectors is split if there is no other way
 - entries of the manifest, the reading order and the cover that lead nowhere or are there twice
 - a cover at the start of the book that readers are told to skip (`linear="no"`)
+- a second page for the cover, which a conversion can leave at the end of the book, while the entry
+  *Cover* in the contents still leads there. It is deleted if it only shows the same picture as the
+  page at the start, or if its picture is missing, and what led to it leads to the start
 - a book without an identifier
 - a spine that does not name the `toc.ncx`, and a cover entry that a Nook cannot read
 

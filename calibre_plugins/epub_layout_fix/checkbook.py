@@ -467,6 +467,66 @@ def _has_text(container, name):
     return len(''.join(''.join(text).split())) > 200
 
 
+def _reading(container, name):
+    """What there is to read on a page, without spaces. What describes a picture does not count."""
+    return ''.join(''.join(container.parsed(name).xpath(
+        '//*[local-name()="body"]//text()[not(parent::*[local-name()="style" '
+        'or local-name()="title" or local-name()="desc"])]')).split())
+
+
+#: What can be on a page that is only there for a picture
+_PICTURE_PAGE = frozenset({'br', 'desc', 'div', 'figure', 'image', 'img', 'p', 'section', 'span',
+                           'svg', 'title'})
+
+
+def _picture_on(container, name):
+    """The picture that is all there is on a page. It is ``''`` if the page is empty, and ``None`` if
+    there is something else."""
+    from calibre.ebooks.oeb.base import OEB_DOCS, iterlinks
+
+    if container.mime_map.get(name) not in OEB_DOCS or _reading(container, name):
+        return None
+    page = container.parsed(name)
+    elements = page.xpath('//*[local-name()="body"]//*')
+    if {el.tag.rpartition('}')[2] for el in elements} - _PICTURE_PAGE:
+        return None
+    pictures = {container.href_to_name(href, name) for el, _attribute, href, _at
+                in iterlinks(page, False) if el.tag.rpartition('}')[2] in ('img', 'image')} or {''}
+    return pictures.pop() if len(pictures) == 1 else None
+
+
+def _second_covers(container, names):
+    """Delete those pages that show the cover once more, or nothing since their picture is missing.
+    What leads there leads to the cover at the start then. -> whether there was one
+
+    A conversion leaves such a page at the end if its own page for the cover takes the first place.
+    """
+    from calibre.ebooks.oeb.polish.cover import get_raster_cover_name
+    from calibre.ebooks.oeb.polish.replace import replace_links
+
+    first = next((name for name, _linear in container.spine_names), None)
+    cover = get_raster_cover_name(container)
+    if not cover or _picture_on(container, first) != cover:
+        return False
+    art = container.raw_data(cover, decode=False)
+
+    def is_second(name):
+        picture = _picture_on(container, name)
+        if picture:
+            return container.raw_data(picture, decode=False) == art
+        return picture == '' and 'cover' in posixpath.basename(name).lower()
+
+    second = [name for name in names if is_second(name)]
+    if second:
+        elsewhere = '\n'.join(_elsewhere(container).values()).lower()
+        second = [name for name in second if posixpath.basename(name).lower() not in elsewhere]
+    for name in second:
+        container.remove_item(name)
+    if second:
+        replace_links(container, dict.fromkeys(second, first), lambda name, place: '')
+    return bool(second)
+
+
 def _unused_files(container, errors):
     """No reader shows a file that nothing refers to, so it goes. One that is only missing in the
     manifest is added to it.
@@ -478,6 +538,8 @@ def _unused_files(container, errors):
     from calibre.ebooks.oeb.base import OEB_DOCS
     from calibre.ebooks.oeb.polish.cover import get_raster_cover_name
 
+    done = _second_covers(container, {e.name for e in errors})
+    errors = [e for e in errors if container.exists(e.name)]
     unused, has_cover = {}, get_raster_cover_name(container)
     for name in {e.name for e in errors}:
         base, mime = posixpath.basename(name).lower(), container.mime_map[name]
@@ -502,7 +564,7 @@ def _unused_files(container, errors):
     unlisted = {e.name for e in errors if e.name in needed and e.name not in listed}
     for name in unlisted:
         container.add_name_to_manifest(name)
-    return bool(unused or unlisted)
+    return bool(done or unused or unlisted)
 
 
 def _package(container, errors):
@@ -565,6 +627,8 @@ def _package(container, errors):
                 remove(cover)
     for cover in find('//opf:metadata/opf:meta[@name="cover"]')[1:]:
         remove(cover)
+    _second_covers(container, [files[page.get('idref')]
+                               for page in find('//opf:spine/opf:itemref[@linear="no"]')])
 
     for name in find('//opf:metadata/dc:identifier'):
         if not (name.text or '').strip():
@@ -693,9 +757,8 @@ def _text(container):
     place."""
     from calibre.ebooks.oeb.base import OEB_DOCS
 
-    return sorted(filter(None, (''.join(''.join(container.parsed(name).xpath(
-        '//*[local-name()="body"]//text()[not(parent::*[local-name()="style"])]')).split())
-        for name in dict(container.spine_names) if container.mime_map[name] in OEB_DOCS)))
+    return sorted(filter(None, (_reading(container, name) for name in dict(container.spine_names)
+                                if container.mime_map[name] in OEB_DOCS)))
 
 
 def _settle(container, checks, names, corrections=CORRECTIONS):

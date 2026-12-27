@@ -269,6 +269,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     list in its manifest
   - entries of the package file that lead nowhere or are there twice, a missing identifier, and a cover
     at the start of the book that readers are told to skip
+  - a second page for the cover at the end of the book, which is deleted, so that the entry *Cover* in
+    the contents leads to the start
   - fonts that the stylesheet calls by another name than the font file does, and lists of fonts without
     a fallback such as `serif`
   - entries for certain readers such as `adobe-hyphenate`, which get a comment that says so
