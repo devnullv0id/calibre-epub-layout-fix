@@ -112,8 +112,9 @@ def _change_book(path, change, log=None, **kwargs):
     """Unpack a book, let ``change(container)`` work on it and pack it. -> whether it was changed
 
     The files have to tell that. calibre says "changed" of some operations whenever they ran, of a
-    book jacket for example, and says nothing about downloads or beautifying. They are compared
-    before the book is packed, since that puts the current time into every EPUB 3.
+    book jacket for example, and says nothing about downloads or beautifying. If they are the same,
+    the book is not packed: calibre would put the current time into every EPUB 3, and of a damaged
+    package file only what it can read would be left.
 
     calibre itself unpacks a book into a folder that is only removed when the program ends. For
     calibre that is a process of its own for every job. And it packs a book in its place, so a full
@@ -131,14 +132,15 @@ def _change_book(path, change, log=None, **kwargs):
         change(container)
         for name in tuple(container.dirtied):
             container.commit_item(name)
-        changed = _checksums(unpacked) != before
+        if _checksums(unpacked) == before:
+            return False
         try:
             container.commit(packed)
             atomic_rename(packed, path)
         finally:
             if os.path.exists(packed):
                 _remove(packed)
-    return changed
+    return True
 
 
 def _content(path):

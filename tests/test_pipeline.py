@@ -205,6 +205,28 @@ def test_unpacked_copies(workdir):
         check('unpacked', not left, '%s leaves nothing behind: %s' % (what, left))
 
 
+def test_nothing_to_do(workdir):
+    """calibre saves the package file, with the time, whenever it packs an EPUB 3. If that file is
+    damaged, only what calibre can read of it would be left."""
+    print('\n=== a stage that has nothing to do ===')
+    from calibre_plugins.epub_layout_fix import fixer, jobs
+
+    subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
+                   check=True, capture_output=True, cwd=HERE)
+    whole, book = os.path.join(HERE, 'fixtures', 'notes.epub'), os.path.join(workdir, 'nothing.epub')
+    with zipfile.ZipFile(whole) as z:
+        package = z.read('content.opf').decode('utf-8')
+    for what, text in ('an EPUB 3', package), ('a damaged one', package.partition('</spine>')[0]):
+        fixer.write_epub(whole, book, {'content.opf': text})
+        with open(book, 'rb') as f:
+            before = f.read()
+        ok, msg, changed = jobs.run_polish(book, {'upgrade_book': True})
+        with open(book, 'rb') as f:
+            check('nothing', ok and not changed and f.read() == before,
+                  '%s stays as it is: %s' % (what, msg))
+    shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
+
+
 def test_failed_packing(workdir):
     """If calibre cannot pack a book, on a full disk for example, that costs the stage and not the
     book."""
@@ -429,6 +451,7 @@ def main():
         test_polish_twice(workdir)
         test_fonts_embedded_once(workdir)
         test_unpacked_copies(workdir)
+        test_nothing_to_do(workdir)
         test_failed_packing(workdir)
         if sources:
             test_convert(workdir, sources)
