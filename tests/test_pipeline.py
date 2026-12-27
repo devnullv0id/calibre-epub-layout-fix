@@ -11,6 +11,7 @@ the path the synthetic engine tests cannot reach.
 
 import difflib
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -125,6 +126,37 @@ def test_polish_twice(workdir):
               and not jobs.worth_saving(runs[1]),
               '%s, beautify: repaired once, and the second run changes nothing: %s'
               % (name, [(r['cover_fixed'], r['rewritten_by']) for r in runs]))
+    shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
+
+
+def test_fonts_embedded_once(workdir):
+    """For a weight that a font does not come in, calibre embeds the nearest one. It does not see in
+    the next run that this one is there, and embeds it again."""
+    print('\n=== polish embeds a font once ===')
+    from calibre_plugins.epub_layout_fix import jobs
+    from calibre_plugins.epub_layout_fix.config import current_settings
+
+    subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
+                   check=True, capture_output=True, cwd=HERE)
+    src, book = os.path.join(HERE, 'fixtures', 'namedanchor.epub'), None
+    after = []
+    # calibre brings this font along, in normal and bold and in italics of both
+    for number, style in enumerate(('normal', 'normal', 'italic')):
+        src, book = book or src, os.path.join(workdir, 'fonts-%d.epub' % number)
+        with zipfile.ZipFile(src) as z, zipfile.ZipFile(book, 'w') as new:
+            for entry in z.infolist():
+                new.writestr(entry, z.read(entry) if not entry.filename.endswith('style.css') else
+                             'p { font: %s 800 1em "Liberation Serif", serif }' % style)
+        res = jobs.process_book(book, current_settings(), {'embed': True}, '3')
+        with zipfile.ZipFile(book) as z:
+            fonts = sorted(posixpath.basename(n) for n in z.namelist() if n.endswith('.ttf'))
+        after.append((fonts, jobs.worth_saving(res)))
+    check('fonts', after[0][0] == ['Liberation-Serif-Bold.ttf'],
+          'the nearest one is embedded: %s' % after[0][0])
+    check('fonts', after[1] == (after[0][0], False),
+          'the second run changes nothing: %s, %s' % after[1])
+    check('fonts', after[2][0] == ['Liberation-Serif-Bold-Italic.ttf', 'Liberation-Serif-Bold.ttf'],
+          'one that is not there yet is still added: %s' % after[2][0])
     shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
 
 
@@ -382,6 +414,7 @@ def main():
         test_cover_overrides(workdir)
         test_beautify(workdir)
         test_polish_twice(workdir)
+        test_fonts_embedded_once(workdir)
         test_unpacked_copies(workdir)
         test_failed_packing(workdir)
         if sources:

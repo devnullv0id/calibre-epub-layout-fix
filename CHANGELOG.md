@@ -136,6 +136,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CSS you had added to a repaired cover page behind the rules of the plugin was deleted by the next run.
 - With *Beautify all files* on, every run repaired the cover once more, saved the book again and
   counted it as changed, because calibre writes the rules of the plugin in a format of its own.
+- *Embed referenced fonts* added another copy of a font with every run if a page uses a weight that the
+  font does not come in, as `bolder` in a bold heading does. calibre embeds the nearest one then, and
+  does not see in the next run that it is there. The book grew each time and was saved again.
 - *Beautify all files* runs after the layout fix now instead of before it, so the rebuilt pages are
   formatted along with the rest. The second run did that before, and saved every repaired book again.
 - A polish that removes soft hyphens or unused CSS found something to do in every rebuilt page and in

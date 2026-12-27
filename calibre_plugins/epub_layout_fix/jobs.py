@@ -149,6 +149,32 @@ def _content(path):
         return None
 
 
+def _embed_fonts(container, report):
+    """calibre's *Embed referenced fonts* without those that a page has already.
+
+    For a weight that a font does not come in, calibre embeds the nearest one. It does not see in
+    the next run that this one is there, and every run would add another copy of it.
+    """
+    from calibre.ebooks.oeb.polish.embed import embed_all_fonts, find_matching_font, matching_rule
+    from calibre.ebooks.oeb.polish.stats import StatsCollector
+    from calibre.utils.fonts.scanner import NoFonts, font_scanner
+
+    stats = StatsCollector(container, do_embed=True)
+    for page, used in stats.font_usage_map.items():
+        for key, font in list(used.items()):
+            try:
+                nearest = find_matching_font(
+                    font_scanner.fonts_for_family(font['font-family']),
+                    font['font-weight'], font['font-style'], font['font-stretch'])
+            except NoFonts:
+                continue
+            # a rule of the page has the weight as a number
+            nearest = dict(nearest, **{'font-weight': str(nearest['weight'])})
+            if matching_rule(nearest, stats.font_rule_map[page]):
+                del used[key]
+    embed_all_fonts(container, stats, report)
+
+
 def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
     """Run calibre's polish on a file in place. -> ``(ok, message, changed)``
 
@@ -180,8 +206,14 @@ def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
     def report(msg):
         messages.append(str(msg))
 
+    def polish(book):
+        if opts.embed:
+            _embed_fonts(book, report)
+            opts.embed = False
+        polish_one(book, opts, report)
+
     try:
-        changed = _change_book(path, lambda book: polish_one(book, opts, report), log)
+        changed = _change_book(path, polish, log)
     except Exception as e:                                     # noqa: BLE001
         return False, '%s: %s' % (type(e).__name__, e), False
     return True, '; '.join(messages[-3:]), changed
