@@ -1070,9 +1070,9 @@ def check_flagging(legacy_db, tmp):
     report._offer_filter = act._offer_filter = asked.append
     real_dialog, report_dialog.ReportDialog = report_dialog.ReportDialog, Quiet
     try:
-        for marked in ({}, {b: 'someone-elses-mark'}):
+        for marked, cancelled in ({}, 2), ({b: 'someone-elses-mark'}, 0):
             legacy_db.data.set_marked_ids(marked)
-            report._report(broken, kind='report', skipped=4)
+            report._report(broken, kind='report', cancelled=cancelled, skipped=4)
             said.append(summary_of(act, [dict(r, dry_run=True) for r in broken])[0])
     finally:
         report_dialog.ReportDialog = real_dialog
@@ -1082,6 +1082,8 @@ def check_flagging(legacy_db, tmp):
     check('flag', ['another mark' in s for s in said] == [False, False, True, True],
           'and tell about a book that is not:\n%s' % '\n'.join(said[2:]))
     check('flag', 'suitable format: 4' in said[0], 'the report counts skipped books as well')
+    check('flag', 'Cancelled: 2' in said[0] and 'Cancelled' not in said[2],
+          'and cancelled ones, if there are any:\n%s\n%s' % (said[0], said[2]))
 
     check('flag', act.MARK_LABEL == 'needs-fix',
           'the label is searchable as marked:needs-fix')

@@ -88,7 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A polish, EPUB 3 upgrade or beautify that failed was never mentioned, so the book looked as if it
   had been done. The summary and the command line name the stage and the reason now.
 - Cancelling one book in calibre's job list lost the summary of the whole batch if the book was still
-  waiting, and listed it as failed if it was being processed. It is counted as cancelled now.
+  waiting, and listed it as failed if it was being processed. It is counted as cancelled now, in the
+  report as well.
 - A job that was cancelled while it ran went on to the end in the background, and the other books
   waited for it. It stops before the next stage now, and a conversion stops halfway.
 - The files made for a job stayed on the disk until calibre was closed: the copy of the source format

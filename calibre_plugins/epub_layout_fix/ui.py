@@ -808,7 +808,7 @@ class ReportGui(_BaseGui):
 
         from calibre_plugins.epub_layout_fix.report_dialog import ReportDialog
         ReportDialog(self.gui, results, marked=self.MARK_LABEL if pinned else None,
-                     unpinned=len(need) - pinned, skipped=skipped).exec()
+                     unpinned=len(need) - pinned, cancelled=cancelled, skipped=skipped).exec()
         self._offer_filter(pinned)
 
     def _commit_results(self, results):
