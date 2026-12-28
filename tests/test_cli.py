@@ -717,6 +717,7 @@ def check_library(tmp):
         _check_from_format(lib, books, root)
         _check_original(lib, root)
         _check_saved_settings(lib, root)
+        _check_jacket(lib, books, root)
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
@@ -911,6 +912,47 @@ def _check_saved_settings(lib, root):
                                                             ' '.join(args)))
         finally:
             api.close()
+
+
+def _check_jacket(lib, books, root):
+    """A book jacket shows what the library has about the book. A file has nothing but its own."""
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.library import db as open_library
+    from calibre_plugins.epub_layout_fix.config import prefs
+
+    def title_of(path):
+        with zipfile.ZipFile(path) as z:
+            page = next((n for n in z.namelist() if n.endswith('jacket.xhtml')), None)
+            text = z.read(page).decode('utf-8') if page else ''
+        return [t for t in ('In The Library', 'Fixture') if t in text]
+
+    alone = os.path.join(root, 'alone.epub')
+    shutil.copy(os.path.join(books, 'cover.epub'), alone)
+    api = open_library(lib).new_api
+    book = api.add_books([(Metadata('In The Library', ['Tester']), {'EPUB': alone})],
+                         add_duplicates=True)[0][0]
+    api.close()
+    saved = {k: prefs.get(k) for k in ('polish_enabled', 'polish_ops')}
+    prefs['polish_enabled'], prefs['polish_ops'] = True, {'jacket': True}
+    try:
+        code, out = run(['--library', lib, '--ids', str(book), '--polish'])
+        api = open_library(lib).new_api
+        try:
+            found = title_of(api.format_abspath(book, 'EPUB'))
+        finally:
+            api.close()
+        check('library', code == 0 and found == ['In The Library'],
+              'a book jacket has the title that the library has: %s' % found)
+        code, out = run(['--library', lib, '--ids', str(book), '--polish', '--json'])
+        check('library', code == 0 and '"changed_on_disk": false' in out,
+              'and a second run saves nothing')
+        code, out = run([alone, '--polish'])
+        found = title_of(alone)
+        check('library', code == 0 and found == ['Fixture'],
+              'that of a file has its own title: %s' % found)
+    finally:
+        for k, v in saved.items():
+            prefs[k] = v
 
 
 def main():

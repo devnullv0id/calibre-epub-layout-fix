@@ -549,6 +549,10 @@ def _one_book(db, book_id, ctx, opts, out):
                 job['recommendations'] += jobs.saved_recommendations(db, book_id, src_fmt)
         else:
             db.copy_format_to(book_id, 'EPUB', work)
+            if (job['polish_ops'] or {}).get('jacket'):
+                # it shows what the book says, so that has to be up to date, as in calibre's Polish
+                metadata = _library_metadata(db, book_id, out)
+                job['opf_path'] = metadata[0][1] if metadata else None
 
         result = run_one(job, opts, out)
         result['source'] = label
@@ -591,7 +595,7 @@ def _library_metadata(db, book_id, out):
         opf.close()
         return [('read_metadata_from_opf', opf.name, OptionRecommendation.HIGH)]
     except Exception as e:                                     # noqa: BLE001 - metadata is a bonus
-        out.write('   warning: could not pass the library metadata to the conversion: %s\n' % e)
+        out.write('   warning: could not pass on the library metadata: %s\n' % e)
         return []
 
 

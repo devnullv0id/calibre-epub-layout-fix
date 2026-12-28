@@ -569,17 +569,21 @@ class _BaseGui(InterfaceAction):
             pt = PersistentTemporaryFile('.epub')
             pt.close()
             db.copy_format_to(book_id, 'EPUB', pt.name)
+            # a jacket shows what the book says, so that has to be up to date, as in calibre's Polish
+            metadata = (self._metadata_recommendations(book_id)
+                        if polish_on and polish_ops.get('jacket') else [])
             jobs.append({
                 'book_id': book_id,
                 'title': db.field_for('title', book_id),
                 'path': pt.name,
                 'settings': settings,
                 'polish_ops': polish_ops if polish_on else None,
+                'opf_path': metadata[0][1] if metadata else None,
                 'target_version': target_epub_version(),
                 'beautify': beautify,
                 'check_book': check_book_enabled(),
                 'dry_run': dry_run,
-                'temp_files': [pt.name],
+                'temp_files': [pt.name] + [opf for _name, opf, _level in metadata],
             })
         return jobs, missing
 

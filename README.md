@@ -241,7 +241,8 @@ book, the second fetches remote URLs. Neither belongs in something that fires un
 The Polish panel is built from calibre's operation list at runtime, so it always matches the Polish
 book dialog instead of drifting from a hardcoded copy. *Upgrade book internals* is missing, because
 the target EPUB version decides about that, and so is updating the metadata or the cover in the book,
-which is left to calibre.
+which is left to calibre. Only with *book jacket* on does the plugin bring the metadata up to date
+from your library, all but the cover, because calibre makes that page from what is in the book.
 
 **Beautify all files** runs calibre's own *Beautify all files* over every content document,
 stylesheet and the OPF. It cannot change rendering — calibre re-indents an element only when every

@@ -270,6 +270,9 @@ def polish_operations():
         if help_text:
             import re as _re
             help_text = _re.sub(r'<[^>]+>', '', help_text).strip()
+        if key == 'jacket':
+            help_text += '\n\n' + _('The metadata in the book are updated from the library first, '
+                                    'all but the cover.')
         out.append((key, label, help_text))
     return out
 

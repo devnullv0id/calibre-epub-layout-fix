@@ -616,6 +616,66 @@ def check_saving(legacy_db, tmp):
             prefs[k] = v
 
 
+def check_book_jacket(legacy_db, tmp):
+    """A book jacket shows what the library has about the book, not what is stored in the file."""
+    print('\n=== book jacket ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.ebooks.metadata.meta import get_metadata
+    from calibre.ptempfile import base_dir
+    from calibre_plugins.epub_layout_fix import ui
+    from calibre_plugins.epub_layout_fix.config import prefs
+
+    db = legacy_db.new_api
+    act = ui.FixLayoutQuickGui(FakeGui(legacy_db), None)
+    act.gui = FakeGui(legacy_db)
+    mi = Metadata('Library Title', ['First Author', 'Second Author'])
+    mi.series, mi.series_index, mi.tags = 'Library Series', 2, ['library tag']
+    mi.comments = '<p>Library comments</p>'
+    known = ('Library Title', 'First Author', 'Second Author', 'Library Series', 'library tag',
+             'Library comments')
+    book = db.add_books([(mi, {'EPUB': make_broken_epub(os.path.join(tmp, 'jacket.epub'), 'cover')})],
+                        add_duplicates=True)[0][0]
+
+    def run(**ops):
+        """-> the summary, the jacket, the title in the file, and its pictures"""
+        prefs['polish_ops'] = ops
+        shown = run_batch(act, act._epub_jobs([book])[0])
+        path = db.format_abspath(book, 'EPUB')
+        with zipfile.ZipFile(path) as z:
+            files = {n: z.read(n) for n in z.namelist()}
+        with open(path, 'rb') as f:
+            title = get_metadata(f, 'epub').title
+        jacket = ''.join(files[n].decode('utf-8') for n in files if n.endswith('jacket.xhtml'))
+        return shown[0], jacket, title, {n: d for n, d in files.items() if n.endswith('.png')}
+
+    saved = {k: prefs.get(k) for k in ('polish_enabled', 'polish_ops')}
+    prefs['polish_enabled'] = True
+    try:
+        _summary, _jacket, title, pictures = run(smarten_punctuation=True)
+        check('jacket', title == 'Fixture', 'without one, the metadata in the file stay: %r' % title)
+
+        summary, jacket, title, now = run(jacket=True)
+        check('jacket', [w for w in known if w not in jacket] == [],
+              'it has all that the library has, but %s' % [w for w in known if w not in jacket])
+        check('jacket', title == 'Library Title' and 'Books changed: 1' in summary,
+              'and so has the file: %r' % title)
+        check('jacket', pictures and now == pictures, 'the cover stays as it was')
+
+        summary, _jacket, _title, _now = run(jacket=True)
+        check('jacket', 'Books changed: 0' in summary, 'a second run saves nothing:\n%s' % summary)
+
+        db.set_field('title', {book: 'Newer Title'})
+        summary, jacket, title, _now = run(jacket=True)
+        check('jacket', 'Newer Title' in jacket and 'Library Title' not in jacket
+              and title == 'Newer Title' and 'Books changed: 1' in summary,
+              'until the library has something new: %r' % title)
+        left = [f for f in os.listdir(base_dir()) if f.endswith('.opf')]
+        check('jacket', not left, 'the metadata for it leave no file behind: %s' % left)
+    finally:
+        for k, v in saved.items():
+            prefs[k] = v
+
+
 def check_unreadable_formats(legacy_db, tmp):
     """A book is converted from what calibre can read, and a book without that is no job."""
     print('\n=== formats calibre cannot read ===')
@@ -1742,6 +1802,9 @@ def main():
 
         # --- what is saved, and what is not worth it ------------------------------------
         check_saving(ldb, tmp)
+
+        # --- the page with the metadata that polish can add -----------------------------
+        check_book_jacket(ldb, tmp)
 
         # --- what a book can be converted from ------------------------------------------
         check_unreadable_formats(ldb, tmp)

@@ -213,6 +213,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   report count the books that were skipped now.
 - *Restore defaults* in the window for converting one book left the pages *Polish* and *Layout fixes*
   as they were. It resets them as well now, and like everything there it only counts with *OK*.
+- A *book jacket* that polish added showed the title, the authors and the rest as they were stored in
+  the book, not as your library has them. The metadata in the book are brought up to date first now,
+  all but the cover, as calibre's own Polish window asks you to.
 - The same window offered to fine-tune the table of contents after the conversion, which only
   calibre's own conversion can do. The option is gone from there.
 - None of the plugin's windows opened with the calibre packages of Linux distributions.

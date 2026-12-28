@@ -227,6 +227,40 @@ def test_nothing_to_do(workdir):
     shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
 
 
+def test_metadata_for_jacket(workdir):
+    """calibre writes the metadata for a book jacket into the book in another form each time. That
+    alone must not get the book saved, whatever they consist of."""
+    print('\n=== metadata for a book jacket ===')
+    from calibre.ebooks.metadata.book.base import Metadata
+    from calibre.ebooks.metadata.opf2 import metadata_to_opf
+    from calibre_plugins.epub_layout_fix import jobs
+
+    def opf(cycle, index):
+        """A book in a library with a column of its own for a second series"""
+        mi = Metadata('Title', ['First Author', 'Second Author'])
+        mi.uuid = mi.application_id = '1a2b3c4d-0000-4000-8000-000000000000'
+        mi.series, mi.series_index, mi.tags, mi.comments = 'Series', 2.5, ['b', 'a'], '<p>Text</p>'
+        mi.set_user_metadata('#cycle', {
+            'name': 'Cycle', 'label': 'cycle', 'datatype': 'series', 'is_multiple': {}, 'display': {},
+            'kind': 'field', 'is_custom': True, '#value#': cycle, '#extra#': index})
+        path, data = os.path.join(workdir, 'library.opf'), metadata_to_opf(mi)
+        with open(path, 'wb') as f:
+            f.write(data if isinstance(data, bytes) else data.encode('utf-8'))
+        return path
+
+    subprocess.run([sys.executable, os.path.join(HERE, 'make_fixtures.py')],
+                   check=True, capture_output=True, cwd=HERE)
+    for name in 'epub2.epub', 'notes.epub':
+        book = os.path.join(workdir, 'jacket.epub')
+        shutil.copy(os.path.join(HERE, 'fixtures', name), book)
+        runs = [jobs.run_polish(book, {'jacket': True}, opf_path=opf(*cycle))
+                for cycle in (('Cycle', 1.0), ('Cycle', 1.0), ('Cycle', 2.0), ('Cycle', 2.0))]
+        check('jacket', all(ok for ok, _msg, _changed in runs)
+              and [changed for _ok, _msg, changed in runs] == [True, False, True, False],
+              '%s is new, the same, moved within its cycle, the same: %s' % (name, runs))
+    shutil.rmtree(os.path.join(HERE, 'fixtures'), ignore_errors=True)
+
+
 def test_failed_packing(workdir):
     """If calibre cannot pack a book, on a full disk for example, that costs the stage and not the
     book."""
@@ -452,6 +486,7 @@ def main():
         test_fonts_embedded_once(workdir)
         test_unpacked_copies(workdir)
         test_nothing_to_do(workdir)
+        test_metadata_for_jacket(workdir)
         test_failed_packing(workdir)
         if sources:
             test_convert(workdir, sources)

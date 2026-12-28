@@ -14,6 +14,7 @@ import time
 import traceback
 import zlib
 from collections import Counter
+from io import BytesIO
 
 from calibre_plugins.epub_layout_fix import fixer
 
@@ -182,6 +183,26 @@ def _embed_fonts(container, report):
     embed_all_fonts(container, stats, report)
 
 
+def _has_news(container, opf_path):
+    """Whether the metadata in a file would change any that calibre reads from the book.
+
+    calibre writes them into the book in any case, and in another form each time, so every run would
+    save the book again.
+    """
+    from calibre.ebooks.metadata.opf import get_metadata, set_metadata
+
+    def read(opf):
+        mi = get_metadata(BytesIO(opf))[0]
+        return {f: mi.get(f) for f in mi.all_field_keys()}, mi.get_all_user_metadata(False)
+
+    stored = container.raw_data(container.opf_name, decode=False)
+    with open(opf_path, 'rb') as f:
+        new = get_metadata(f)[0]
+    # the way update_metadata of calibre's polish does it
+    updated = set_metadata(BytesIO(stored), new, apply_null=True, update_timestamp=True)[0]
+    return read(updated) != read(stored)
+
+
 def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
     """Run calibre's polish on a file in place. -> ``(ok, message, changed)``
 
@@ -217,6 +238,8 @@ def run_polish(path, operations, log=None, cover_path=None, opf_path=None):
         if opts.embed:
             _embed_fonts(book, report)
             opts.embed = False
+        if opts.opf and not _has_news(book, opts.opf):
+            opts.opf = None
         polish_one(book, opts, report)
 
     try:
@@ -357,13 +380,15 @@ def _convert(src_path, dest_path, recs, target_version, log_level):
 
 def process_book(path, settings, polish_ops=None, target_version='3',
                  convert_from=None, recommendations=None, log=None, progress=None,
-                 beautify=False, prefix='', abort=None, check_book=False):
+                 beautify=False, prefix='', abort=None, check_book=False, opf_path=None):
     """The whole pipeline for one file: convert -> polish -> upgrade -> fix -> check -> beautify.
     What polish finds unused is removed just before beautify.
 
     ``progress(fraction, message)`` is called as each stage starts, so the job list shows what
     is actually happening rather than a single "Starting ..." for the whole run. That is also
     where the run ends once ``abort`` is set.
+
+    ``opf_path`` is a file with the metadata that polish writes into the book first.
 
     Returns a plain dict so it crosses the job boundary cleanly.
     """
@@ -395,7 +420,8 @@ def process_book(path, settings, polish_ops=None, target_version='3',
         if polish_ops:
             step(0.55, _('Polishing'))
             polished, msg, changed = run_polish(
-                path, {k: on for k, on in polish_ops.items() if k not in POLISH_LAST}, log)
+                path, {k: on for k, on in polish_ops.items() if k not in POLISH_LAST}, log,
+                opf_path=opf_path)
             steps.append(('polish', polished, msg))
             if changed:
                 rewritten_by.append('polish')
@@ -592,7 +618,7 @@ def run_single(job, notifications=None, abort=None, log=None):
         job.get('target_version', '3'), job.get('convert_from'),
         job.get('recommendations'), log, progress=progress,
         beautify=job.get('beautify', False), prefix=prefix, abort=abort,
-        check_book=job.get('check_book', False))
+        check_book=job.get('check_book', False), opf_path=job.get('opf_path'))
 
     res['book_id'] = job.get('book_id')
     res['title'] = title
